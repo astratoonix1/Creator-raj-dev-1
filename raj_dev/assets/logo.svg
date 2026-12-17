@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Raj Dev  |  Telegram: @raj_dev_01  |  GitHub: rajdev9101 | Updates: t.me/raj_update_channel  |  Support: t.me/raj_support_group -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b1464"/>
+      <stop offset="1" stop-color="#0a0f2c"/>
+    </linearGradient>
+    <linearGradient id="ac" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#8b5cf6"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect x="14" y="14" width="484" height="484" rx="100" fill="none" stroke="url(#ac)" stroke-width="6" opacity=".9"/>
+  <!-- code brackets -->
+  <path d="M120 190 L64 256 L120 322" fill="none" stroke="url(#ac)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M392 190 L448 256 L392 322" fill="none" stroke="url(#ac)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- R monogram -->
+  <path d="M190 150 H274 Q334 150 334 206 Q334 250 292 262 L340 362 H296 L252 268 H228 V362 H190 Z M228 184 V236 H270 Q296 236 296 210 Q296 184 270 184 Z" fill="#fff" fill-rule="evenodd"/>
+  <text x="256" y="430" text-anchor="middle" font-family="DejaVu Sans, Liberation Sans, Arial, sans-serif" font-weight="700" font-size="44" letter-spacing="10" fill="url(#ac)">RAJ DEV</text>
+</svg>
