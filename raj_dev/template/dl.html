@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<!-- Raj Dev | Telegram: @raj_dev_01 | Updates: t.me/raj_update_channel | Support: t.me/raj_support_group -->
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ALL Movies Studio | {{file_name}}</title>
+    <style>
+        :root {
+            --accent: #38bdf8;
+            --accent-glow: rgba(56, 189, 248, 0.35);
+            --bg: #070a12;
+            --surface: rgba(17, 24, 39, 0.72);
+            --surface-2: rgba(30, 41, 59, 0.55);
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --border: rgba(255, 255, 255, 0.09);
+            --radius: 18px;
+        }
+
+        body.theme-oled {
+            --bg: #000000;
+            --surface: rgba(12, 12, 14, 0.9);
+            --surface-2: rgba(24, 24, 27, 0.85);
+            --border: rgba(255, 255, 255, 0.11);
+        }
+
+        body.theme-midnight {
+            --bg: #0c1222;
+            --surface: rgba(22, 33, 58, 0.72);
+            --surface-2: rgba(30, 45, 78, 0.6);
+            --border: rgba(148, 163, 184, 0.16);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            line-height: 1.5;
+            overflow-x: hidden;
+            position: relative;
+        }
+
+        /* Animated ambient background */
+        .bg-aura {
+            position: fixed;
+            inset: 0;
+            z-index: -1;
+            pointer-events: none;
+            background:
+                radial-gradient(600px circle at 15% 10%, var(--accent-glow), transparent 60%),
+                radial-gradient(500px circle at 85% 80%, rgba(139, 92, 246, 0.16), transparent 60%);
+            transition: background 0.4s ease;
+        }
+
+        a {
+            color: inherit;
+            text-decoration: none;
+        }
+
+        /* Top Glass Navbar */
+        header {
+            position: sticky;
+            top: 0;
+            z-index: 40;
+            background: rgba(7, 10, 18, 0.75);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .nav-wrap {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 12px 18px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            font-weight: 800;
+            font-size: 1.08rem;
+            letter-spacing: 0.3px;
+        }
+
+        .brand-logo {
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, var(--accent), #8b5cf6);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 0 18px var(--accent-glow);
+        }
+
+        .brand-logo svg {
+            width: 18px;
+            height: 18px;
+            fill: #fff;
+        }
+
+        .nav-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .icon-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 12px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--surface-2);
+            color: var(--text);
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .icon-btn:hover {
+            border-color: var(--accent);
+            box-shadow: 0 0 12px var(--accent-glow);
+        }
+
+        .icon-btn svg {
+            width: 16px;
+            height: 16px;
+        }
+
+        /* Main Layout */
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px 16px 56px;
+            display: grid;
+            gap: 18px;
+            transition: max-width 0.3s ease;
+        }
+
+        body.theater-mode .container {
+            max-width: 1280px;
+        }
+
+        .card {
+            background: var(--surface);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 18px;
+        }
+
+        /* Player Container */
+        .player-shell {
+            position: relative;
+            border-radius: 14px;
+            overflow: hidden;
+            background: #000;
+            border: 1px solid var(--border);
+            transition: box-shadow 0.4s ease;
+        }
+
+        body.ambient-on .player-shell {
+            box-shadow: 0 0 38px var(--accent-glow);
+        }
+
+        video {
+            width: 100%;
+            max-height: 72vh;
+            display: block;
+            background: #000;
+        }
+
+        /* Custom Quick Control Strip */
+        .quick-controls {
+            margin-top: 12px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+        }
+
+        .ctrl-group {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .chip-btn {
+            padding: 6px 11px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: rgba(255, 255, 255, 0.04);
+            color: var(--text);
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .chip-btn:hover,
+        .chip-btn.active {
+            background: var(--accent);
+            color: #041019;
+            border-color: transparent;
+        }
+
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.78rem;
+            color: var(--muted);
+            padding: 4px 10px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border);
+        }
+
+        .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #10b981;
+            box-shadow: 0 0 8px #10b981;
+        }
+
+        .dot.warn {
+            background: #f59e0b;
+            box-shadow: 0 0 8px #f59e0b;
+        }
+
+        .meta-row {
+            margin-top: 14px;
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .meta-label {
+            font-size: 0.74rem;
+            text-transform: uppercase;
+            letter-spacing: 0.9px;
+            color: var(--accent);
+            font-weight: 700;
+        }
+
+        .file-name {
+            font-size: 1.05rem;
+            font-weight: 700;
+            word-break: break-word;
+            margin-top: 3px;
+        }
+
+        /* Server Lag / Offline Alert */
+        .lag-banner {
+            display: none;
+            margin-top: 12px;
+            padding: 12px 14px;
+            border-radius: 12px;
+            background: rgba(245, 158, 11, 0.12);
+            border: 1px solid rgba(245, 158, 11, 0.35);
+            color: #fde68a;
+            font-size: 0.86rem;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .lag-banner.show {
+            display: flex;
+        }
+
+        /* Action Buttons */
+        .actions-grid {
+            margin-top: 16px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+            gap: 10px;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 12px 14px;
+            border-radius: 12px;
+            font-size: 0.88rem;
+            font-weight: 700;
+            cursor: pointer;
+            border: 1px solid var(--border);
+            background: var(--surface-2);
+            color: var(--text);
+            transition: transform 0.12s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+        }
+
+        .btn:hover {
+            transform: translateY(-1px);
+            border-color: var(--accent);
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+        }
+
+        .btn:active {
+            transform: scale(0.98);
+        }
+
+        .btn svg {
+            width: 17px;
+            height: 17px;
+            flex-shrink: 0;
+        }
+
+        .btn-accent {
+            background: var(--accent);
+            color: #031018;
+            border-color: transparent;
+            box-shadow: 0 4px 18px var(--accent-glow);
+        }
+
+        .btn-apk {
+            background: linear-gradient(135deg, #7c3aed, #a855f7);
+            color: #fff;
+            border-color: transparent;
+        }
+
+        .btn-ai {
+            background: linear-gradient(135deg, #f59e0b, #fbbf24);
+            color: #1c1002;
+            border-color: transparent;
+        }
+
+        /* Offline / Buffering Dino Mini-Game Card */
+        .game-card {
+            display: none;
+            border-color: var(--accent);
+        }
+
+        .game-card.open {
+            display: block;
+            animation: fadeIn 0.25s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .game-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }
+
+        .game-stats {
+            display: flex;
+            gap: 12px;
+            font-size: 0.85rem;
+            font-weight: 700;
+            color: var(--accent);
+        }
+
+        .canvas-wrap {
+            position: relative;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid var(--border);
+            background: #050811;
+            touch-action: manipulation;
+            cursor: pointer;
+        }
+
+        #dinoCanvas {
+            width: 100%;
+            height: 190px;
+            display: block;
+        }
+
+        .game-overlay {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: rgba(5, 8, 17, 0.68);
+            text-align: center;
+            padding: 12px;
+        }
+
+        .game-overlay.hidden {
+            display: none;
+        }
+
+        /* Info & Channels Grid */
+        .grid-2 {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+            gap: 16px;
+        }
+
+        h2 {
+            font-size: 1.02rem;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .link-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .link-item {
+            padding: 11px 14px;
+            border-radius: 12px;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            font-size: 0.9rem;
+            font-weight: 600;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            transition: all 0.2s ease;
+        }
+
+        .link-item:hover {
+            border-color: var(--accent);
+            transform: translateX(3px);
+        }
+
+        /* Floating Theme Customizer Drawer */
+        .drawer-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.55);
+            z-index: 60;
+            display: none;
+        }
+
+        .drawer-backdrop.open {
+            display: block;
+        }
+
+        .customizer-drawer {
+            position: fixed;
+            top: 0;
+            right: -340px;
+            width: 310px;
+            max-width: 88vw;
+            height: 100vh;
+            background: #0d1322;
+            border-left: 1px solid var(--border);
+            z-index: 70;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            transition: right 0.28s ease;
+            overflow-y: auto;
+        }
+
+        .customizer-drawer.open {
+            right: 0;
+        }
+
+        .drawer-title {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-weight: 800;
+            font-size: 1.05rem;
+        }
+
+        .swatch-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 8px;
+        }
+
+        .swatch {
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            cursor: pointer;
+            transition: transform 0.15s ease;
+        }
+
+        .swatch:hover {
+            transform: scale(1.12);
+        }
+
+        .picker-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-top: 10px;
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            font-size: 0.86rem;
+        }
+
+        input[type="color"] {
+            width: 34px;
+            height: 28px;
+            border: none;
+            background: transparent;
+            cursor: pointer;
+        }
+
+        .toggle-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            font-size: 0.86rem;
+            cursor: pointer;
+        }
+
+        footer {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 0 18px 36px;
+            text-align: center;
+            color: var(--muted);
+            font-size: 0.83rem;
+        }
+
+        .footer-links {
+            margin-top: 8px;
+            display: flex;
+            justify-content: center;
+            gap: 14px;
+            flex-wrap: wrap;
+        }
+
+        .footer-links a:hover {
+            color: var(--accent);
+        }
+
+        /* Toast notification */
+        .toast {
+            position: fixed;
+            bottom: 22px;
+            left: 50%;
+            transform: translateX(-50%) translateY(20px);
+            background: #111827;
+            color: #fff;
+            border: 1px solid var(--accent);
+            padding: 10px 18px;
+            border-radius: 999px;
+            font-size: 0.86rem;
+            font-weight: 600;
+            opacity: 0;
+            pointer-events: none;
+            transition: all 0.25s ease;
+            z-index: 90;
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+    </style>
+</head>
+
+<body class="ambient-on">
+    <div class="bg-aura"></div>
+
+    <header>
+        <div class="nav-wrap">
+            <a class="brand" href="https://t.me/raj_update_channel">
+                <span class="brand-logo" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+                </span>
+                <span>Raj Dev Studio</span>
+            </a>
+
+            <div class="nav-actions">
+                <button class="icon-btn" type="button" onclick="toggleGame()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="2" y="6" width="20" height="12" rx="4" />
+                        <path d="M6 12h4M8 10v4M15 11h.01M18 13h.01" />
+                    </svg>
+                    <span>Game</span>
+                </button>
+                <button class="icon-btn" type="button" onclick="openDrawer()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="3" />
+                        <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33h.01a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51h.01a1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.01a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" />
+                    </svg>
+                    <span>Theme</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="container">
+        <!-- Video Player Card -->
+        <section class="card" id="player-section">
+            <div class="player-shell">
+                <video id="player" src="{{file_url}}" controls playsinline preload="metadata"></video>
+            </div>
+
+            <!-- Skip, Speed & Mode Controls -->
+            <div class="quick-controls">
+                <div class="ctrl-group">
+                    <button class="chip-btn" type="button" onclick="skipVideo(-10)">-10s</button>
+                    <button class="chip-btn" type="button" onclick="skipVideo(10)">+10s</button>
+                    <button class="chip-btn" type="button" onclick="skipVideo(30)">+30s</button>
+                    <button class="chip-btn" type="button" id="speedBtn" onclick="cycleSpeed()">1x</button>
+                    <button class="chip-btn" type="button" id="theaterBtn" onclick="toggleTheater()">Theater</button>
+                </div>
+                <div class="status-pill" id="netStatus">
+                    <span class="dot" id="netDot"></span>
+                    <span id="netText">Stream Ready</span>
+                </div>
+            </div>
+
+            <!-- Lag / Offline Notice -->
+            <div class="lag-banner" id="lagBanner">
+                <span>Server slow hai ya video browser me nahi chal raha? VLC/Download use karein ya tab tak mini-game khelein!</span>
+                <button class="chip-btn active" type="button" onclick="openGame()">Play Dino Game</button>
+            </div>
+
+            <div class="meta-row">
+                <div>
+                    <div class="meta-label">Now Streaming</div>
+                    <div class="file-name" id="myDiv">{{file_name}}</div>
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="actions-grid">
+                <a class="btn btn-accent" href="{{file_url}}" download="{{file_name}}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 3v12m0 0l4-4m-4 4l-4-4M5 21h14" />
+                    </svg>
+                    <span>Download File</span>
+                </a>
+                <button class="btn" type="button" onclick="copyStreamUrl()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="9" y="9" width="13" height="13" rx="2" />
+                        <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
+                    </svg>
+                    <span>Copy Link</span>
+                </button>
+                <a class="btn" href="intent:{{file_url}}#Intent;package=org.videolan.vlc;end">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polygon points="6 4 20 12 6 20 6 4" />
+                    </svg>
+                    <span>Open in VLC</span>
+                </a>
+                <a class="btn" href="intent:{{file_url}}#Intent;package=com.mxtech.videoplayer.ad;end">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polygon points="5 3 19 12 5 21 5 3" />
+                    </svg>
+                    <span>MX Player</span>
+                </a>
+                <a class="btn btn-apk" href="https://github.com/astratoonix1/Astratoonix-app/releases/download/v1.0/Astratoonix.apk">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 3v12m0 0l4-4m-4 4l-4-4M5 21h14" />
+                    </svg>
+                    <span>ASTRATOONIX apk</span>
+                </a>
+                <a class="btn btn-ai" href="https://teacher-ai-studio.onrender.com/" target="_blank" rel="noopener noreferrer">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3z" />
+                    </svg>
+                    <span>Raj AI</span>
+                </a>
+            </div>
+        </section>
+
+        <!-- Built-in Offline / Buffering Dino Runner Game -->
+        <section class="card game-card" id="gameCard">
+            <div class="game-head">
+                <div>
+                    <h2 style="margin-bottom: 2px;">Astra Runner (Offline / Lag Game)</h2>
+                    <div style="font-size: 0.8rem; color: var(--muted);">Tap anywhere on game or press Spacebar to jump</div>
+                </div>
+                <div class="game-stats">
+                    <span>Score: <b id="scoreVal">0</b></span>
+                    <span>Best: <b id="bestVal">0</b></span>
+                    <button class="chip-btn" type="button" onclick="toggleGame()">Close</button>
+                </div>
+            </div>
+            <div class="canvas-wrap" id="gameBox">
+                <canvas id="dinoCanvas" width="760" height="190"></canvas>
+                <div class="game-overlay" id="gameOverlay">
+                    <div style="font-weight: 800; font-size: 1.05rem; margin-bottom: 6px;" id="gameMsg">Ready to Run?</div>
+                    <button class="btn btn-accent" type="button" onclick="startGame(event)" style="padding: 9px 18px;">Start / Jump</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Channels & Support -->
+        <section class="grid-2">
+            <div class="card">
+                <h2>Channels & Apps</h2>
+                <div class="link-list">
+                    <a class="link-item" href="https://t.me/raj_update_channel">
+                        <span>Telegram Update Channel</span>
+                        <span>→</span>
+                    </a>
+                    <a class="link-item" href="https://t.me/raj_support_group">
+                        <span>Movie Request Group</span>
+                        <span>→</span>
+                    </a>
+                    <a class="link-item" href="https://youtube.com/@astratoonix?si=KBw-c3A1Y9y5TbdN">
+                        <span>AstraToonix YouTube</span>
+                        <span>→</span>
+                    </a>
+                    <a class="link-item" href="https://teacher-ai-studio.onrender.com/" target="_blank" rel="noopener noreferrer">
+                        <span>Raj AI Studio</span>
+                        <span>→</span>
+                    </a>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2>Support & Contact</h2>
+                <p style="color: var(--muted); font-size: 0.88rem; margin-bottom: 12px;">
+                    For broken links, movie requests, or feedback, message directly on Telegram. Please respect copyright and community guidelines.
+                </p>
+                <div class="link-list">
+                    <a class="link-item" href="https://t.me/raj_dev_01">
+                        <span>Direct Telegram (@raj_dev_01)</span>
+                        <span>→</span>
+                    </a>
+                    <a class="link-item" href="https://t.me/raj_support_group">
+                        <span>Support Group</span>
+                        <span>→</span>
+                    </a>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <div>Copyright © 2026 Raj Dev. All Rights Reserved.</div>
+        <div class="footer-links">
+            <a href="https://t.me/raj_dev_01">Telegram (@raj_dev_01)</a>
+            <a href="https://t.me/raj_update_channel">Updates</a>
+            <a href="https://youtube.com/@astratoonix?si=KBw-c3A1Y9y5TbdN">YouTube</a>
+            <a href="https://teacher-ai-studio.onrender.com/" target="_blank" rel="noopener noreferrer">Raj AI</a>
+        </div>
+    </footer>
+
+    <!-- Theme Customizer Drawer -->
+    <div class="drawer-backdrop" id="drawerBackdrop" onclick="closeDrawer()"></div>
+    <aside class="customizer-drawer" id="customizerDrawer">
+        <div class="drawer-title">
+            <span>Customize Studio</span>
+            <button class="chip-btn" type="button" onclick="closeDrawer()">✕</button>
+        </div>
+
+        <div>
+            <div style="font-size: 0.82rem; color: var(--muted); font-weight: 700;">ACCENT COLOR</div>
+            <div class="swatch-row">
+                <button class="swatch" style="background:#38bdf8" onclick="setAccent('#38bdf8')" title="Neon Cyan"></button>
+                <button class="swatch" style="background:#f43f5e" onclick="setAccent('#f43f5e')" title="Crimson"></button>
+                <button class="swatch" style="background:#a855f7" onclick="setAccent('#a855f7')" title="Cyber Violet"></button>
+                <button class="swatch" style="background:#10b981" onclick="setAccent('#10b981')" title="Emerald"></button>
+                <button class="swatch" style="background:#f59e0b" onclick="setAccent('#f59e0b')" title="Amber Gold"></button>
+            </div>
+            <label class="picker-row">
+                <span>Custom Color Picker</span>
+                <input type="color" id="colorPicker" value="#38bdf8" oninput="setAccent(this.value)">
+            </label>
+        </div>
+
+        <div>
+            <div style="font-size: 0.82rem; color: var(--muted); font-weight: 700; margin-bottom: 8px;">BACKGROUND MODE</div>
+            <div class="ctrl-group">
+                <button class="chip-btn" type="button" onclick="setBgTheme('default')">Deep Space</button>
+                <button class="chip-btn" type="button" onclick="setBgTheme('oled')">OLED Black</button>
+                <button class="chip-btn" type="button" onclick="setBgTheme('midnight')">Midnight</button>
+            </div>
+        </div>
+
+        <div>
+            <div style="font-size: 0.82rem; color: var(--muted); font-weight: 700; margin-bottom: 8px;">EFFECTS</div>
+            <label class="toggle-row">
+                <span>Ambient Player Glow</span>
+                <input type="checkbox" id="ambientToggle" checked onchange="toggleAmbient(this.checked)">
+            </label>
+        </div>
+
+        <button class="btn" type="button" onclick="resetTheme()">Reset Default Theme</button>
+    </aside>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+        const video = document.getElementById("player");
+        const lagBanner = document.getElementById("lagBanner");
+        const netDot = document.getElementById("netDot");
+        const netText = document.getElementById("netText");
+
+        function showToast(msg) {
+            const t = document.getElementById("toast");
+            t.textContent = msg;
+            t.classList.add("show");
+            setTimeout(() => t.classList.remove("show"), 2200);
+        }
+
+        // Video Skip & Speed
+        function skipVideo(sec) {
+            if (!video) return;
+            video.currentTime = Math.max(0, (video.currentTime || 0) + sec);
+            showToast((sec > 0 ? "+" : "") + sec + "s");
+        }
+
+        const speeds = [1, 1.25, 1.5, 2, 0.75];
+        let speedIdx = 0;
+        function cycleSpeed() {
+            speedIdx = (speedIdx + 1) % speeds.length;
+            video.playbackRate = speeds[speedIdx];
+            document.getElementById("speedBtn").textContent = speeds[speedIdx] + "x";
+            showToast("Speed: " + speeds[speedIdx] + "x");
+        }
+
+        function toggleTheater() {
+            document.body.classList.toggle("theater-mode");
+            document.getElementById("theaterBtn").classList.toggle("active");
+        }
+
+        // Copy Stream URL
+        function copyStreamUrl() {
+            const url = "{{file_url}}";
+            if (!url || url.includes("{{file_url}}")) {
+                showToast("Stream URL not available");
+                return;
+            }
+            navigator.clipboard.writeText(url).then(() => {
+                showToast("Stream link copied!");
+            }).catch(() => {
+                prompt("Copy link manually:", url);
+            });
+        }
+
+        // Network & Buffering Detection
+        video.addEventListener("waiting", () => {
+            netDot.classList.add("warn");
+            netText.textContent = "Buffering...";
+            lagBanner.classList.add("show");
+        });
+
+        video.addEventListener("playing", () => {
+            netDot.classList.remove("warn");
+            netText.textContent = "Playing";
+            lagBanner.classList.remove("show");
+        });
+
+        video.addEventListener("error", () => {
+            netDot.classList.add("warn");
+            netText.textContent = "Use VLC / Download";
+            lagBanner.classList.add("show");
+        });
+
+        window.addEventListener("offline", () => {
+            netDot.classList.add("warn");
+            netText.textContent = "Offline Mode";
+            lagBanner.classList.add("show");
+            openGame();
+        });
+
+        window.addEventListener("online", () => {
+            netDot.classList.remove("warn");
+            netText.textContent = "Back Online";
+        });
+
+        // Theme Customizer Logic
+        function hexToRgba(hex, alpha) {
+            const h = hex.replace("#", "");
+            const r = parseInt(h.substring(0, 2), 16) || 56;
+            const g = parseInt(h.substring(2, 4), 16) || 189;
+            const b = parseInt(h.substring(4, 6), 16) || 248;
+            return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        }
+
+        function setAccent(color) {
+            document.documentElement.style.setProperty("--accent", color);
+            document.documentElement.style.setProperty("--accent-glow", hexToRgba(color, 0.35));
+            document.getElementById("colorPicker").value = color;
+            localStorage.setItem("raj_accent", color);
+        }
+
+        function setBgTheme(mode) {
+            document.body.classList.remove("theme-oled", "theme-midnight");
+            if (mode === "oled") document.body.classList.add("theme-oled");
+            if (mode === "midnight") document.body.classList.add("theme-midnight");
+            localStorage.setItem("raj_bg_theme", mode);
+            showToast("Theme updated");
+        }
+
+        function toggleAmbient(on) {
+            document.body.classList.toggle("ambient-on", on);
+            localStorage.setItem("raj_ambient", on ? "1" : "0");
+        }
+
+        function resetTheme() {
+            localStorage.removeItem("raj_accent");
+            localStorage.removeItem("raj_bg_theme");
+            localStorage.removeItem("raj_ambient");
+            setAccent("#38bdf8");
+            setBgTheme("default");
+            document.getElementById("ambientToggle").checked = true;
+            toggleAmbient(true);
+            showToast("Default theme restored");
+        }
+
+        function openDrawer() {
+            document.getElementById("drawerBackdrop").classList.add("open");
+            document.getElementById("customizerDrawer").classList.add("open");
+        }
+
+        function closeDrawer() {
+            document.getElementById("drawerBackdrop").classList.remove("open");
+            document.getElementById("customizerDrawer").classList.remove("open");
+        }
+
+        // Load saved theme
+        (function initTheme() {
+            const savedAccent = localStorage.getItem("raj_accent");
+            if (savedAccent) setAccent(savedAccent);
+            const savedBg = localStorage.getItem("raj_bg_theme");
+            if (savedBg) setBgTheme(savedBg);
+            const savedAmb = localStorage.getItem("raj_ambient");
+            if (savedAmb === "0") {
+                document.getElementById("ambientToggle").checked = false;
+                toggleAmbient(false);
+            }
+        })();
+
+        // Offline / Lag Dino Runner Mini-Game
+        const gameCard = document.getElementById("gameCard");
+        const canvas = document.getElementById("dinoCanvas");
+        const ctx = canvas.getContext("2d");
+        const gameOverlay = document.getElementById("gameOverlay");
+        const gameMsg = document.getElementById("gameMsg");
+        const scoreVal = document.getElementById("scoreVal");
+        const bestVal = document.getElementById("bestVal");
+
+        let running = false;
+        let score = 0;
+        let best = parseInt(localStorage.getItem("raj_dino_best") || "0", 10);
+        bestVal.textContent = best;
+
+        const groundY = 152;
+        const playerObj = { x: 64, y: groundY - 34, w: 28, h: 34, vy: 0, jumping: false };
+        let obstacles = [];
+        let speed = 5.5;
+        let spawnTimer = 0;
+        let animId = null;
+
+        function openGame() {
+            gameCard.classList.add("open");
+            gameCard.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+
+        function toggleGame() {
+            gameCard.classList.toggle("open");
+            if (gameCard.classList.contains("open")) {
+                gameCard.scrollIntoView({ behavior: "smooth", block: "center" });
+            } else {
+                running = false;
+                if (animId) cancelAnimationFrame(animId);
+            }
+        }
+
+        function jump() {
+            if (!running) return;
+            if (!playerObj.jumping) {
+                playerObj.vy = -12.2;
+                playerObj.jumping = true;
+            }
+        }
+
+        function startGame(e) {
+            if (e) e.stopPropagation();
+            running = true;
+            score = 0;
+            speed = 5.5;
+            obstacles = [];
+            spawnTimer = 30;
+            playerObj.y = groundY - playerObj.h;
+            playerObj.vy = 0;
+            playerObj.jumping = false;
+            scoreVal.textContent = "0";
+            gameOverlay.classList.add("hidden");
+            if (animId) cancelAnimationFrame(animId);
+            loop();
+        }
+
+        function loop() {
+            if (!running) return;
+            const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#38bdf8";
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Ground line
+            ctx.strokeStyle = "rgba(255,255,255,0.2)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, groundY);
+            ctx.lineTo(canvas.width, groundY);
+            ctx.stroke();
+
+            // Physics
+            playerObj.vy += 0.65;
+            playerObj.y += playerObj.vy;
+            if (playerObj.y >= groundY - playerObj.h) {
+                playerObj.y = groundY - playerObj.h;
+                playerObj.vy = 0;
+                playerObj.jumping = false;
+            }
+
+            // Draw Runner (stylized neon cube/bot)
+            ctx.fillStyle = accent;
+            ctx.fillRect(playerObj.x, playerObj.y, playerObj.w, playerObj.h);
+            ctx.fillStyle = "#050811";
+            ctx.fillRect(playerObj.x + 17, playerObj.y + 7, 5, 5);
+
+            // Spawn Obstacles
+            spawnTimer--;
+            if (spawnTimer <= 0) {
+                const h = 24 + Math.floor(Math.random() * 22);
+                const w = 16 + Math.floor(Math.random() * 14);
+                obstacles.push({ x: canvas.width + 20, y: groundY - h, w, h });
+                spawnTimer = 55 + Math.floor(Math.random() * 45);
+            }
+
+            // Update & Draw Obstacles
+            ctx.fillStyle = "#f43f5e";
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const o = obstacles[i];
+                o.x -= speed;
+                ctx.fillRect(o.x, o.y, o.w, o.h);
+
+                // Collision
+                if (
+                    playerObj.x < o.x + o.w - 3 &&
+                    playerObj.x + playerObj.w - 3 > o.x &&
+                    playerObj.y < o.y + o.h - 3 &&
+                    playerObj.y + playerObj.h - 3 > o.y
+                ) {
+                    running = false;
+                    if (score > best) {
+                        best = score;
+                        localStorage.setItem("raj_dino_best", String(best));
+                        bestVal.textContent = best;
+                    }
+                    gameMsg.textContent = "Game Over! Score: " + score;
+                    gameOverlay.classList.remove("hidden");
+                    return;
+                }
+
+                if (o.x + o.w < 0) obstacles.splice(i, 1);
+            }
+
+            score++;
+            if (score % 10 === 0) {
+                scoreVal.textContent = Math.floor(score / 10);
+                speed = Math.min(11, 5.5 + score / 600);
+            }
+
+            animId = requestAnimationFrame(loop);
+        }
+
+        document.getElementById("gameBox").addEventListener("pointerdown", () => {
+            if (running) jump();
+        });
+
+        window.addEventListener("keydown", (e) => {
+            if ((e.code === "Space" || e.code === "ArrowUp") && gameCard.classList.contains("open")) {
+                e.preventDefault();
+                if (!running) startGame();
+                else jump();
+            }
+        });
+    </script>
+</body>
+
+</html>
