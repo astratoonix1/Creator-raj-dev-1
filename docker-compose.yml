@@ -1,0 +1,19 @@
+# ==================================================================
+#  Raj Dev  |  Telegram: @raj_dev_01  |  GitHub: rajdev9101
+#  Updates: t.me/raj_update_channel  |  Support: t.me/raj_support_group
+# ==================================================================
+
+version: "3.12"
+services:
+   worker:
+    build: .
+    environment:
+      BOT_TOKEN: $BOT_TOKEN
+      API_ID: $API_ID
+      API_HASH: $API_HASH
+      CHANNELS: $CHANNELS
+      ADMINS: $ADMINS
+      LOG_CHANNEL: $LOG_CHANNEL
+      DATABASE_NAME: $DATABASE_NAME
+      DATABASE_URI: $DATABASE_URI
+      HEROKU_API_KEY: $HEROKU_API_KEY
