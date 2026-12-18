@@ -103,7 +103,12 @@ SETTING_KEYS = {
     "ad": ("auto_delete", "Auto Delete"),
     "vf": ("is_verify", "Verify"),
     "fs": ("file_secure", "File Secure"),
+    "rx": ("raj_react", "Reaction"),
 }
+
+
+def _def(key):
+    return IS_VERIFY if key == "is_verify" else (True if key == "raj_react" else False)
 STOP_WORDS = {"movie", "film", "full", "hd", "please", "pls", "plz", "send", "give", "me", "link",
               "download", "sir", "bro", "dubbed", "hindi", "english", "web", "series", "the", "in",
               "of", "and", "a", "to", "for"}
@@ -575,7 +580,7 @@ async def _render_detail(client, cid, page):
                      Btn("⏱ 24h OFF", callback_data=f"rajg|m|{cid}|24|{page}")])
     row = []
     for code, (key, label) in SETTING_KEYS.items():
-        default = IS_VERIFY if key == "is_verify" else False
+        default = _def(key)
         row.append(Btn(f"{'✅' if settings.get(key, default) else '❌'} {label}", callback_data=f"rajg|s|{cid}|{code}|{page}"))
         if len(row) == 2:
             rows.append(row)
@@ -746,7 +751,7 @@ async def raj_panel_cb(client, query):
         if code in SETTING_KEYS:
             key = SETTING_KEYS[code][0]
             settings = await get_settings(cid)
-            default = IS_VERIFY if key == "is_verify" else False
+            default = _def(key)
             value = not settings.get(key, default)
             await save_group_settings(cid, key, value)
             ans = f"{SETTING_KEYS[code][1]} : {'ON' if value else 'OFF'}"
@@ -1151,7 +1156,7 @@ def _install_react_patch():
             if not spoll and getattr(msg, "text", None):
                 t = msg.text
                 key = (msg.chat.id, msg.id)
-                if key not in _reacted and not t.startswith(("/", ",", "!", ".")) and 2 < len(t) < 100:
+                if key not in _reacted and (await get_settings(msg.chat.id)).get("raj_react", True) and not t.startswith(("/", ",", "!", ".")) and 2 < len(t) < 100:
                     if len(_reacted) > 2000:
                         _reacted.clear()
                     _reacted.add(key)
