@@ -30,6 +30,8 @@
 #   10. CSV export, broadcast to ON groups.
 #   11. TMDB posters in SEARCH results (uses TMDB_API_KEY directly from
 #       themoviedb.org; the group's "IMDB Poster" switch must be ON).
+#   12. Auto reaction (big double-tap style animation) on the user's movie
+#       message before the bot answers.
 #
 #  Optional environment variables
 #    NEW_GROUP_DEFAULT = on | off   state of groups you never touched (on)
@@ -39,6 +41,8 @@
 #    RAJ_FLOOD_BLOCK   = 60   seconds the spammer is ignored
 #    RAJ_INACTIVE_DAYS = 30   days without activity = inactive
 #    RAJ_POSTER_SOURCE = tmdb | imdb   poster for search results (tmdb)
+#    RAJ_REACT = 1 | 0                 react on movie search messages (1)
+#    RAJ_REACT_EMOJIS = 👍,❤️,🔥,🎉   emojis picked at random
 #
 #  NOTE: the file name starts with a capital letter on purpose. Pyrogram
 #  loads plugins alphabetically and this file must load BEFORE pmfilter.py.
@@ -46,6 +50,7 @@
 import os
 import io
 import sys
+import random
 import re
 import csv
 import math
@@ -1112,6 +1117,48 @@ def _late_poster_patch():
     if not _poster_late_done:
         _poster_late_done = True
         _install_poster_patch()
+        _install_react_patch()
 
 
 _install_poster_patch()
+
+
+# --------------------------------------------------------------------------- #
+# Reaction on the user's movie message (big animated reaction, like a double tap)
+# --------------------------------------------------------------------------- #
+REACT_ON = os.environ.get("RAJ_REACT", "1").strip() not in ("0", "false", "False", "no")
+REACT_EMOJIS = [e.strip() for e in os.environ.get("RAJ_REACT_EMOJIS", "👍,❤️,🔥,🎉").split(",") if e.strip()]
+_reacted = set()
+
+
+async def _react(message):
+    try:
+        await message.react(emoji=random.choice(REACT_EMOJIS), big=True)
+    except Exception as e:  # reactions off in group / old library: ignore
+        logger.debug(f"Raj panel: react failed: {e}")
+
+
+def _install_react_patch():
+    if not REACT_ON or not REACT_EMOJIS:
+        return
+    mod = sys.modules.get("plugins.pmfilter")
+    orig = getattr(mod, "auto_filter", None) if mod else None
+    if orig is None or getattr(orig, "_raj_react", False):
+        return
+
+    async def auto_filter(client, msg, spoll=False, *a, **kw):
+        try:
+            if not spoll and getattr(msg, "text", None):
+                t = msg.text
+                key = (msg.chat.id, msg.id)
+                if key not in _reacted and not t.startswith(("/", ",", "!", ".")) and 2 < len(t) < 100:
+                    if len(_reacted) > 2000:
+                        _reacted.clear()
+                    _reacted.add(key)
+                    asyncio.create_task(_react(msg))
+        except Exception:
+            pass
+        return await orig(client, msg, spoll, *a, **kw)
+
+    auto_filter._raj_react = True
+    mod.auto_filter = auto_filter
