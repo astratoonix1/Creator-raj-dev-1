@@ -32,6 +32,8 @@
 #       themoviedb.org; the group's "IMDB Poster" switch must be ON).
 #   12. Auto reaction (big double-tap style animation) on the user's movie
 #       message before the bot answers.
+#   13. /promo : admin saves any number of text/link/photo posts; they are sent
+#       to a user right after the bot delivers a movie file.
 #
 #  Optional environment variables
 #    NEW_GROUP_DEFAULT = on | off   state of groups you never touched (on)
@@ -41,6 +43,7 @@
 #    RAJ_FLOOD_BLOCK   = 60   seconds the spammer is ignored
 #    RAJ_INACTIVE_DAYS = 30   days without activity = inactive
 #    RAJ_POSTER_SOURCE = tmdb | imdb   poster for search results (tmdb)
+#    RAJ_PROMO_COOLDOWN = 60           seconds between promos to the same user
 #    RAJ_REACT = 1 | 0                 react on movie search messages (1)
 #    RAJ_REACT_EMOJIS = 👍,❤️,🔥,🎉   emojis picked at random
 #
@@ -64,7 +67,8 @@ from datetime import datetime, timedelta, timezone
 
 from pyrogram import Client, filters, enums, StopPropagation
 from pyrogram.errors import MessageNotModified, FloodWait
-from pyrogram.types import InlineKeyboardButton as Btn, InlineKeyboardMarkup as Markup
+from pyrogram.types import InlineKeyboardButton as _RawBtn, InlineKeyboardMarkup as Markup
+import zlib
 
 from info import ADMINS, CHANNELS, GRP_LNK
 try:
@@ -80,6 +84,25 @@ from database.users_chats_db import db
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
+
+
+# --- coloured buttons: every button gets a colour dot + its name; the one you tap turns green ---
+DOTS = ["🔴", "🟡", "🔵", "🟣", "🟠"]
+_ALLDOTS = ("🔴", "🟡", "🔵", "🟣", "🟠", "🟢", "🟤", "⚪", "⚫")
+COLOR_BTNS = os.environ.get("RAJ_COLOR_BUTTONS", "1").strip() not in ("0", "false", "False", "no")
+_clicked = None   # callback_data of the button being tapped right now
+
+
+def _paint(text, key):
+    if not COLOR_BTNS or text.startswith(_ALLDOTS):
+        return text
+    if key is not None and key == _clicked:
+        return "🟢 " + text
+    return f"{DOTS[zlib.crc32(text.encode('utf-8')) % len(DOTS)]} {text}"
+
+
+def Btn(text, callback_data=None, url=None, **kw):
+    return _RawBtn(_paint(text, callback_data), callback_data=callback_data, url=url, **kw)
 
 
 def _env_int(name, default):
@@ -1167,3 +1190,206 @@ def _install_react_patch():
 
     auto_filter._raj_react = True
     mod.auto_filter = auto_filter
+
+
+# --------------------------------------------------------------------------- #
+# /promo : posts (text / link / photo) sent after every movie file
+# --------------------------------------------------------------------------- #
+PROMO_COOLDOWN = _env_int("RAJ_PROMO_COOLDOWN", 60)
+_promo_wait = {}      # admin id -> True while the bot waits for the post
+_promo_last = {}      # user id -> last time promos were sent
+_promo_cache = None   # (loaded_at, enabled, [docs])
+
+
+def _promo_col():
+    return db.db["raj_promos"]
+
+
+def _promo_cfg_col():
+    return db.db["raj_promo_cfg"]
+
+
+async def _promo_load(force=False):
+    global _promo_cache
+    if not force and _promo_cache and time.time() - _promo_cache[0] < 30:
+        return _promo_cache[1], _promo_cache[2]
+    cfg = await _promo_cfg_col().find_one({"_id": "cfg"}) or {}
+    enabled = cfg.get("enabled", True)
+    docs = [d async for d in _promo_col().find({}).sort("created", 1)]
+    _promo_cache = (time.time(), enabled, docs)
+    return enabled, docs
+
+
+async def _promo_screen():
+    enabled, docs = await _promo_load(force=True)
+    lines = [f"📣 <b>Promo posts</b>  ({'🟢 ON' if enabled else '🔴 OFF'})",
+             "Movie file dene ke baad ye sab user ko bheje jaate hain.", ""]
+    rows = []
+    for i, d in enumerate(docs, 1):
+        preview = html.escape((d.get("text") or "")[:40].replace("\n", " ")) or "(no text)"
+        lines.append(f"{i}. {'🖼' if d.get('kind') == 'photo' else '📝'} {preview}")
+        rows.append([Btn(f"👁 {i}", callback_data=f"rajp|v|{d['_id']}"),
+                     Btn(f"🗑 Delete {i}", callback_data=f"rajp|d|{d['_id']}")])
+    if not docs:
+        lines.append("Abhi koi post nahi hai.")
+    rows.append([Btn("➕ Naya post add karo", callback_data="rajp|a")])
+    rows.append([Btn("🔴 Sab OFF karo" if enabled else "🟢 Sab ON karo", callback_data="rajp|t")])
+    return "\n".join(lines), Markup(rows)
+
+
+@Client.on_message(filters.private & filters.command("promo") & filters.user(ADMINS))
+async def promo_cmd(client, message):
+    _promo_wait.pop(message.from_user.id, None)
+    text, kb = await _promo_screen()
+    await message.reply_text(text, reply_markup=kb, disable_web_page_preview=True)
+
+
+@Client.on_message(filters.private & filters.user(ADMINS) & ~filters.command(["promo", "cancel"]), group=-3)
+async def promo_capture(client, message):
+    if not _promo_wait.get(message.from_user.id):
+        return
+    text = message.text or message.caption
+    if message.photo:
+        doc = {"kind": "photo", "photo": message.photo.file_id, "text": text or ""}
+    elif message.text:
+        doc = {"kind": "text", "text": message.text}
+    else:
+        await message.reply_text("❌ Sirf text/link ya photo bhejo. Cancel ke liye /cancel")
+        raise StopPropagation
+    doc["_id"] = uuid.uuid4().hex[:10]
+    doc["created"] = time.time()
+    try:
+        await _promo_col().insert_one(doc)
+    except Exception as e:
+        await message.reply_text(f"❌ Save nahi hua: {e}")
+        raise StopPropagation
+    _promo_wait.pop(message.from_user.id, None)
+    t, kb = await _promo_screen()
+    await message.reply_text("✅ Post save ho gaya.\n\n" + t, reply_markup=kb, disable_web_page_preview=True)
+    raise StopPropagation
+
+
+@Client.on_message(filters.private & filters.command("cancel") & filters.user(ADMINS), group=-3)
+async def promo_cancel(client, message):
+    if _promo_wait.pop(message.from_user.id, None):
+        await message.reply_text("Cancel ho gaya.")
+        raise StopPropagation
+
+
+@Client.on_callback_query(filters.regex(r"^rajp\|") & filters.user(ADMINS))
+async def promo_cb(client, query):
+    p = query.data.split("|")
+    act = p[1]
+    ans = None
+    if act == "a":
+        _promo_wait[query.from_user.id] = True
+        await query.message.reply_text("➕ Ab wo text / link bhejo ya photo (caption ke saath). Cancel: /cancel")
+        return await query.answer()
+    if act == "v":
+        d = await _promo_col().find_one({"_id": p[2]})
+        if d:
+            await _send_promo(client, query.from_user.id, d)
+        return await query.answer("Preview bheja")
+    if act == "d":
+        await _promo_col().delete_one({"_id": p[2]})
+        ans = "Delete ho gaya"
+    elif act == "t":
+        enabled, _ = await _promo_load(force=True)
+        await _promo_cfg_col().update_one({"_id": "cfg"}, {"$set": {"enabled": not enabled}}, upsert=True)
+        ans = "ON" if not enabled else "OFF"
+    text, kb = await _promo_screen()
+    try:
+        await query.message.edit_text(text, reply_markup=kb, disable_web_page_preview=True)
+    except MessageNotModified:
+        pass
+    await query.answer(ans)
+
+
+async def _send_promo(client, chat_id, d):
+    try:
+        if d.get("kind") == "photo":
+            await client.send_photo(chat_id, d["photo"], caption=d.get("text") or None)
+        else:
+            await client.send_message(chat_id, d.get("text") or ".")
+    except FloodWait as e:
+        await asyncio.sleep(e.value + 1)
+    except Exception as e:
+        logger.debug(f"Raj panel: promo send failed: {e}")
+
+
+async def _send_all_promos(client, user_id):
+    try:
+        enabled, docs = await _promo_load()
+        if not enabled or not docs:
+            return
+        for d in docs:
+            await _send_promo(client, user_id, d)
+            await asyncio.sleep(0.5)
+    except Exception as e:
+        logger.debug(f"Raj panel: promos failed: {e}")
+
+
+def _install_promo_patch():
+    orig = getattr(Client, "send_cached_media", None)
+    if orig is None or getattr(orig, "_raj_promo", False):
+        return
+
+    async def send_cached_media(self, chat_id, *a, **kw):
+        res = await orig(self, chat_id, *a, **kw)
+        try:
+            # only real user chats (positive id), never log/bin channels
+            if isinstance(chat_id, int) and chat_id > 0:
+                now = time.time()
+                if now - _promo_last.get(chat_id, 0) > PROMO_COOLDOWN:
+                    _promo_last[chat_id] = now
+                    if len(_promo_last) > 5000:
+                        _promo_last.clear()
+                    asyncio.create_task(_send_all_promos(self, chat_id))
+        except Exception:
+            pass
+        return res
+
+    send_cached_media._raj_promo = True
+    Client.send_cached_media = send_cached_media
+
+
+_install_promo_patch()
+
+
+# --------------------------------------------------------------------------- #
+# tapped button turns green (shown for a moment), then the page opens
+# --------------------------------------------------------------------------- #
+@Client.on_callback_query(filters.regex(r"^raj[gp]\|") & filters.user(ADMINS), group=-2)
+def _clear_clicked():
+    global _clicked
+    _clicked = None
+
+
+async def _green_flash(client, query):
+    global _clicked
+    _clicked = query.data
+    asyncio.get_running_loop().call_later(4, _clear_clicked)
+    if not COLOR_BTNS:
+        return
+    try:
+        kb = query.message.reply_markup
+        if not kb:
+            return
+        rows, changed = [], False
+        for row in kb.inline_keyboard:
+            new = []
+            for b in row:
+                if getattr(b, "callback_data", None) == query.data:
+                    t = b.text
+                    for d in _ALLDOTS:
+                        if t.startswith(d):
+                            t = t[len(d):].lstrip()
+                            break
+                    b = _RawBtn("🟢 " + t, callback_data=b.callback_data)
+                    changed = True
+                new.append(b)
+            rows.append(new)
+        if changed:
+            await query.message.edit_reply_markup(Markup(rows))
+    except Exception as e:
+        logger.debug(f"Raj panel: green flash failed: {e}")
