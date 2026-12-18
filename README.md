@@ -118,7 +118,7 @@ Use at your own discretion and **always respect platform rules and copyrights**.
 
 ## 📜 License
 
-This project is licensed under the GNU AGPL-3.0, see the [LICENSE](LICENSE) file.
+This project is licensed under the MIT LICENCE, see the [LICENSE](LICENSE) file.
 
 ---
 
