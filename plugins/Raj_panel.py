@@ -28,6 +28,8 @@
 #    8. Daily report to ADMINS (yesterday's numbers).
 #    9. Anti-spam: a user who floods a group is ignored for a short time.
 #   10. CSV export, broadcast to ON groups.
+#   11. TMDB posters in SEARCH results (uses TMDB_API_KEY directly from
+#       themoviedb.org; the group's "IMDB Poster" switch must be ON).
 #
 #  Optional environment variables
 #    NEW_GROUP_DEFAULT = on | off   state of groups you never touched (on)
@@ -36,12 +38,14 @@
 #    RAJ_FLOOD_SECS    = 10   ... within these seconds = spam (0 = off)
 #    RAJ_FLOOD_BLOCK   = 60   seconds the spammer is ignored
 #    RAJ_INACTIVE_DAYS = 30   days without activity = inactive
+#    RAJ_POSTER_SOURCE = tmdb | imdb   poster for search results (tmdb)
 #
 #  NOTE: the file name starts with a capital letter on purpose. Pyrogram
 #  loads plugins alphabetically and this file must load BEFORE pmfilter.py.
 
 import os
 import io
+import sys
 import re
 import csv
 import math
@@ -58,6 +62,10 @@ from pyrogram.errors import MessageNotModified, FloodWait
 from pyrogram.types import InlineKeyboardButton as Btn, InlineKeyboardMarkup as Markup
 
 from info import ADMINS, CHANNELS, GRP_LNK
+try:
+    from info import TMDB_API_KEY
+except ImportError:  # pragma: no cover
+    TMDB_API_KEY = ""
 try:
     from info import IS_VERIFY
 except ImportError:  # pragma: no cover
@@ -380,6 +388,7 @@ async def _loop():
 def _ensure_tasks(client):
     global CLIENT, _task
     CLIENT = client
+    _late_poster_patch()
     if _task is None or _task.done():
         _task = asyncio.get_running_loop().create_task(_loop())
 
@@ -975,3 +984,134 @@ async def _fulfil(client, req, file_name):
             _pend_daily["rf"] += 1
     except Exception as e:
         logger.error(f"Raj panel: could not close request: {e}")
+
+
+# --------------------------------------------------------------------------- #
+# TMDB posters in search results
+# --------------------------------------------------------------------------- #
+# The bot normally takes the search-result poster from IMDb only (and only when
+# the group's "IMDB Poster" switch is ON). TMDB_API_KEY was used just for the
+# update channel. This part makes search results use the TMDB poster too.
+#   * IMDb data (cast, director ...) is kept for the caption.
+#   * If IMDb finds nothing, a caption is built from TMDB.
+#   * If TMDB finds nothing / is down, the normal IMDb poster is used.
+POSTER_SOURCE = os.environ.get("RAJ_POSTER_SOURCE", "tmdb").strip().lower()
+TMDB_IMG = "https://image.tmdb.org/t/p/w500"
+_tmdb_cache = {}
+_orig_poster = None
+_wrapped_poster = None
+_poster_late_done = False
+
+
+async def _tmdb_get(path, params):
+    import aiohttp  # already a dependency of the bot
+    timeout = aiohttp.ClientTimeout(total=8)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with session.get(f"https://api.themoviedb.org/3{path}", params=params) as resp:
+            if resp.status != 200:
+                raise RuntimeError(f"TMDB status {resp.status}")
+            return await resp.json()
+
+
+def _title_year(query, file=None):
+    q = (query or "").strip().lower()
+    title, year = q, None
+    m_ = re.search(r"[1-2]\d{3}$", q)
+    if m_:
+        year = m_.group(0)
+        title = q[:m_.start()].strip()
+    elif file:
+        m2 = re.search(r"[1-2]\d{3}", file)
+        year = m2.group(0) if m2 else None
+    return (title or q), year
+
+
+async def _tmdb_find(title, year=None):
+    key = (title, year)
+    if key in _tmdb_cache:
+        return _tmdb_cache[key]
+    try:
+        data = await _tmdb_get("/search/multi", {"api_key": TMDB_API_KEY, "query": title, "include_adult": "false"})
+    except Exception as e:  # network / bad key: do not cache, just fall back
+        logger.warning(f"Raj panel: TMDB lookup failed for '{title}': {e}")
+        return None
+    cands = [r for r in data.get("results", []) if r.get("media_type") in ("movie", "tv") and r.get("poster_path")]
+    if year:
+        same = [r for r in cands if str(r.get("release_date") or r.get("first_air_date") or "").startswith(str(year))]
+        cands = same or cands
+    result = cands[0] if cands else None
+    if len(_tmdb_cache) > 500:
+        _tmdb_cache.clear()
+    _tmdb_cache[key] = result
+    return result
+
+
+def _tmdb_to_imdb_dict(r):
+    """Same keys the search-result template expects, filled from TMDB."""
+    na = "N/A"
+    media = r.get("media_type", "movie")
+    date = r.get("release_date") or r.get("first_air_date") or na
+    rating = r.get("vote_average")
+    return {
+        "title": r.get("title") or r.get("name") or na, "votes": r.get("vote_count") or na, "aka": na,
+        "seasons": na, "box_office": na, "localized_title": r.get("original_title") or r.get("original_name") or na,
+        "kind": "tv series" if media == "tv" else "movie", "imdb_id": na, "cast": na, "runtime": na,
+        "countries": na, "certificates": na, "languages": (r.get("original_language") or na).upper(),
+        "director": na, "writer": na, "producer": na, "composer": na, "cinematographer": na,
+        "music_team": na, "distributors": na, "release_date": date, "year": date[:4] if date != na else None,
+        "genres": na, "poster": TMDB_IMG + r["poster_path"], "plot": (r.get("overview") or "")[:800],
+        "rating": str(round(rating, 1)) if rating else na,
+        "url": f"https://www.themoviedb.org/{'tv' if media == 'tv' else 'movie'}/{r.get('id')}",
+    }
+
+
+def _make_poster_wrapper(orig):
+    async def get_poster(query, bulk=False, id=False, file=None):
+        imdb = None
+        try:
+            imdb = await orig(query, bulk=bulk, id=id, file=file)
+        except Exception as e:
+            logger.warning(f"Raj panel: IMDb lookup failed for '{query}': {e}")
+        if bulk or id or not TMDB_API_KEY or POSTER_SOURCE != "tmdb":
+            return imdb
+        title, year = _title_year(query, file)
+        found = await _tmdb_find(title, year)
+        if not found:
+            return imdb
+        if imdb:
+            imdb["poster"] = TMDB_IMG + found["poster_path"]
+            return imdb
+        return _tmdb_to_imdb_dict(found)
+
+    get_poster._raj_wrapped = True
+    return get_poster
+
+
+def _install_poster_patch():
+    """Swap utils.get_poster, and every plugin that already imported it, for the TMDB-aware version."""
+    global _orig_poster, _wrapped_poster
+    try:
+        import utils as _u
+    except Exception:
+        return
+    if _orig_poster is None:
+        current = getattr(_u, "get_poster", None)
+        if current is None or getattr(current, "_raj_wrapped", False):
+            return
+        _orig_poster = current
+        _wrapped_poster = _make_poster_wrapper(current)
+        _u.get_poster = _wrapped_poster
+    for name, mod in list(sys.modules.items()):
+        if mod is not None and name.startswith(("plugins", "utils")) and getattr(mod, "get_poster", None) is _orig_poster:
+            mod.get_poster = _wrapped_poster
+
+
+def _late_poster_patch():
+    """Plugins that were imported before this file still hold the old function; fix them once."""
+    global _poster_late_done
+    if not _poster_late_done:
+        _poster_late_done = True
+        _install_poster_patch()
+
+
+_install_poster_patch()
