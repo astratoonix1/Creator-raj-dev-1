@@ -1,0 +1,977 @@
+# ==================================================================
+#  Raj Dev  |  Telegram: @raj_dev_01  |  GitHub: rajdev9101
+#  Updates: t.me/raj_update_channel  |  Support: t.me/raj_support_group
+# ==================================================================
+#
+#  RAJ CONTROL PANEL  (all-in-one plugin, owner only = ADMINS)
+#  -------------------------------------------------------------
+#  Commands (bot PM):
+#    /raj          panel: every group, ON/OFF, links, stats, settings ...
+#    /rajstats     today + yesterday report on demand
+#    /rajexport    all groups as a CSV file
+#    /rajcast      reply to any message with it -> sent to all ON groups
+#  Commands (inside a group):
+#    /raj on | off | status
+#
+#  Features
+#    1. ON / OFF per group (OFF = bot stays but is silent for everyone
+#       except ADMINS). Every group the bot sees is saved automatically.
+#    2. New group alert in PM with  [ON] [OFF] [Reject & leave]  buttons.
+#    3. All ON / All OFF (with confirmation).
+#    4. Timer OFF  (1h / 6h / 24h, turns ON again by itself).
+#    5. Group card: link, members, searches, file taps, last active,
+#       IMDB / Auto-delete / Verify / File-secure toggles, leave,
+#       ban / unban, remove from list.
+#    6. Inactive groups screen (+ switch them all OFF).
+#    7. Request tracker: /request or #request is remembered and the user
+#       is told automatically when a matching file is added to CHANNELS.
+#    8. Daily report to ADMINS (yesterday's numbers).
+#    9. Anti-spam: a user who floods a group is ignored for a short time.
+#   10. CSV export, broadcast to ON groups.
+#
+#  Optional environment variables
+#    NEW_GROUP_DEFAULT = on | off   state of groups you never touched (on)
+#    RAJ_REPORT_HOUR   = 0-23, -1 to disable   daily report hour IST (9)
+#    RAJ_FLOOD_MSGS    = 6    messages ...
+#    RAJ_FLOOD_SECS    = 10   ... within these seconds = spam (0 = off)
+#    RAJ_FLOOD_BLOCK   = 60   seconds the spammer is ignored
+#    RAJ_INACTIVE_DAYS = 30   days without activity = inactive
+#
+#  NOTE: the file name starts with a capital letter on purpose. Pyrogram
+#  loads plugins alphabetically and this file must load BEFORE pmfilter.py.
+
+import os
+import io
+import re
+import csv
+import math
+import html
+import time
+import uuid
+import asyncio
+import logging
+from collections import deque
+from datetime import datetime, timedelta, timezone
+
+from pyrogram import Client, filters, enums, StopPropagation
+from pyrogram.errors import MessageNotModified, FloodWait
+from pyrogram.types import InlineKeyboardButton as Btn, InlineKeyboardMarkup as Markup
+
+from info import ADMINS, CHANNELS, GRP_LNK
+try:
+    from info import IS_VERIFY
+except ImportError:  # pragma: no cover
+    IS_VERIFY = False
+from utils import temp, get_settings, save_group_settings
+from database.users_chats_db import db
+
+logger = logging.getLogger(__name__)
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _env_int(name, default):
+    try:
+        return int(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return default
+
+
+PAGE_SIZE = 8
+NEW_GROUP_ON = os.environ.get("NEW_GROUP_DEFAULT", "on").strip().lower() not in ("off", "false", "0", "no")
+REPORT_HOUR = _env_int("RAJ_REPORT_HOUR", 9)
+FLOOD_MSGS = _env_int("RAJ_FLOOD_MSGS", 6)
+FLOOD_SECS = _env_int("RAJ_FLOOD_SECS", 10)
+FLOOD_BLOCK = _env_int("RAJ_FLOOD_BLOCK", 60)
+INACTIVE_DAYS = _env_int("RAJ_INACTIVE_DAYS", 30)
+
+# short callback code -> (settings key, label)
+SETTING_KEYS = {
+    "im": ("imdb", "IMDB Poster"),
+    "ad": ("auto_delete", "Auto Delete"),
+    "vf": ("is_verify", "Verify"),
+    "fs": ("file_secure", "File Secure"),
+}
+STOP_WORDS = {"movie", "film", "full", "hd", "please", "pls", "plz", "send", "give", "me", "link",
+              "download", "sir", "bro", "dubbed", "hindi", "english", "web", "series", "the", "in",
+              "of", "and", "a", "to", "for"}
+
+# --------------------------------------------------------------------------- #
+# in-memory state
+# --------------------------------------------------------------------------- #
+STATE = {}        # chat_id -> True / False  (groups switched explicitly)
+UNTIL = {}        # chat_id -> unix time when a timer OFF ends
+KNOWN = set()     # chat ids saved in the database
+ALERTED = set()   # groups we already sent a "new group" alert for
+CAST = {}         # token -> (from_chat_id, message_id) waiting for confirmation
+_loaded = False
+_task = None
+_bg = set()       # keeps references of background tasks
+CLIENT = None
+_flood = {}
+_blocked = {}
+_pend_group = {}
+
+
+def _new_daily():
+    return {"m": 0, "f": 0, "ng": 0, "rq": 0, "rf": 0}
+
+
+_pend_daily = _new_daily()
+
+
+# --------------------------------------------------------------------------- #
+# small helpers
+# --------------------------------------------------------------------------- #
+def _today(offset_days=0):
+    return (datetime.now(IST) - timedelta(days=offset_days)).strftime("%Y-%m-%d")
+
+
+def _ago(ts):
+    if not ts:
+        return "N/A"
+    d = max(0, int(time.time() - ts))
+    if d < 3600:
+        return f"{max(1, d // 60)} min pehle"
+    if d < 86400:
+        return f"{d // 3600} ghante pehle"
+    return f"{d // 86400} din pehle"
+
+
+def _e(x):
+    return html.escape(str(x))
+
+
+def _tokens(text):
+    return [t for t in re.findall(r"\w+", (text or "").lower()) if t not in STOP_WORDS]
+
+
+def _owner_ids():
+    return [a for a in ADMINS if isinstance(a, int)]
+
+
+async def _notify(text, markup=None):
+    """Send a message to every owner in PM (ignore owners who never started the bot)."""
+    if CLIENT is None:
+        return
+    for owner in _owner_ids():
+        try:
+            await CLIENT.send_message(owner, text, reply_markup=markup, disable_web_page_preview=True)
+        except Exception as e:
+            logger.warning(f"Raj panel: cannot notify {owner}: {e}")
+
+
+def _spawn(coro):
+    t = asyncio.get_running_loop().create_task(coro)
+    _bg.add(t)
+    t.add_done_callback(_bg.discard)
+    return t
+
+
+def _daily():
+    return db.db["raj_daily"]
+
+
+def _reqs():
+    return db.db["raj_requests"]
+
+
+# --------------------------------------------------------------------------- #
+# load / save group state
+# --------------------------------------------------------------------------- #
+async def _load():
+    global _loaded
+    if _loaded:
+        return
+    try:
+        cursor = await db.get_all_chats()
+        async for doc in cursor:
+            cid = int(doc["id"])
+            KNOWN.add(cid)
+            if "raj_on" in doc:
+                STATE[cid] = bool(doc["raj_on"])
+            if doc.get("raj_until"):
+                UNTIL[cid] = doc["raj_until"]
+        _loaded = True
+    except Exception as e:
+        logger.error(f"Raj panel: could not load group states: {e}")
+
+
+def is_on(chat_id):
+    cid = int(chat_id)
+    state = STATE.get(cid, NEW_GROUP_ON)
+    if not state:
+        until = UNTIL.get(cid)
+        if until and time.time() >= until:  # timer finished, background loop will save it
+            return True
+    return state
+
+
+async def _set(chat_id, value, title="", until=0):
+    cid = int(chat_id)
+    STATE[cid] = value
+    if until:
+        UNTIL[cid] = until
+    else:
+        UNTIL.pop(cid, None)
+    fields = {"raj_on": value, "raj_until": until or 0}
+    res = await db.grp.update_one({"id": cid}, {"$set": fields})
+    if res.matched_count == 0:  # group not saved in the database yet
+        await db.add_chat(cid, title or str(cid))
+        KNOWN.add(cid)
+        await db.grp.update_one({"id": cid}, {"$set": fields})
+
+
+async def _ensure_saved(cid, title=""):
+    KNOWN.add(cid)
+    try:
+        if await db.grp.find_one({"id": cid}):
+            return
+        await db.add_chat(cid, title or str(cid))
+    except Exception as e:
+        logger.error(f"Raj panel: could not save group {cid}: {e}")
+
+
+async def _all_groups():
+    cursor = await db.get_all_chats()
+    groups = []
+    async for doc in cursor:
+        groups.append({
+            "id": int(doc["id"]),
+            "title": doc.get("title") or str(doc["id"]),
+            "msgs": doc.get("raj_msgs", 0),
+            "files": doc.get("raj_files", 0),
+            "last": doc.get("raj_last", 0),
+            "link": doc.get("raj_link"),
+            "banned": bool((doc.get("chat_status") or {}).get("is_disabled")),
+        })
+    groups.sort(key=lambda g: g["title"].casefold())
+    return groups
+
+
+async def _group_info(client, chat_id, create_link=True):
+    """Return (link, members). link is None when it cannot be found."""
+    chat_id = int(chat_id)
+    doc = await db.grp.find_one({"id": chat_id}) or {}
+    link = doc.get("raj_link")
+    members = None
+    try:
+        chat = await client.get_chat(chat_id)
+        members = getattr(chat, "members_count", None)
+        if chat.username:                       # public group -> permanent link
+            link = f"https://t.me/{chat.username}"
+        elif not link:
+            link = getattr(chat, "invite_link", None)
+        if not link and create_link:            # private group -> make ONE extra invite link
+            created = await client.create_chat_invite_link(chat_id, name="Raj Panel")
+            link = created.invite_link
+        if link and link != doc.get("raj_link"):
+            await db.grp.update_one({"id": chat_id}, {"$set": {"raj_link": link}})
+    except Exception as e:
+        logger.warning(f"Raj panel: could not read group {chat_id}: {e}")
+    return link, members
+
+
+# --------------------------------------------------------------------------- #
+# statistics (counted in memory, saved to the database every 30 seconds)
+# --------------------------------------------------------------------------- #
+def _count(cid, kind):
+    g = _pend_group.setdefault(cid, {"m": 0, "f": 0, "last": 0})
+    g[kind] += 1
+    g["last"] = int(time.time())
+    _pend_daily[kind] += 1
+
+
+async def _flush():
+    global _pend_daily
+    groups = dict(_pend_group)
+    daily = _pend_daily
+    _pend_group.clear()
+    _pend_daily = _new_daily()
+    try:
+        for cid, v in groups.items():
+            await db.grp.update_one(
+                {"id": cid},
+                {"$inc": {"raj_msgs": v["m"], "raj_files": v["f"]}, "$set": {"raj_last": v["last"]}},
+            )
+        inc = dict(daily)
+        for cid, v in groups.items():
+            inc[f"g.{cid}.m"] = v["m"]
+        if any(inc.values()):
+            await _daily().update_one({"_id": _today()}, {"$inc": inc}, upsert=True)
+    except Exception as e:
+        logger.error(f"Raj panel: could not save stats: {e}")
+
+
+async def _build_report(day, label):
+    await _flush()
+    d = await _daily().find_one({"_id": day}) or {}
+    groups = await _all_groups()
+    titles = {g["id"]: g["title"] for g in groups}
+    on_count = sum(1 for g in groups if is_on(g["id"]))
+    top = sorted(((int(k), v.get("m", 0)) for k, v in (d.get("g") or {}).items()), key=lambda x: -x[1])[:3]
+    lines = [
+        f"<b>📊 {label}  ({day})</b>\n",
+        f"🔍 Group searches : <code>{d.get('m', 0)}</code>",
+        f"📥 File taps : <code>{d.get('f', 0)}</code>",
+        f"🆕 Naye groups : <code>{d.get('ng', 0)}</code>",
+        f"📝 Requests : <code>{d.get('rq', 0)}</code>  ✅ Poori : <code>{d.get('rf', 0)}</code>",
+        f"\n👥 Groups : <code>{len(groups)}</code>   🟢 {on_count}   🔴 {len(groups) - on_count}",
+    ]
+    if top:
+        lines.append("\n🏆 <b>Top groups</b>")
+        for cid, n in top:
+            lines.append(f"• {_e(titles.get(cid, cid))} : <code>{n}</code>")
+    return "\n".join(lines)
+
+
+async def _maybe_report():
+    if REPORT_HOUR < 0:
+        return
+    now = datetime.now(IST)
+    if now.hour < REPORT_HOUR:
+        return
+    today = _today()
+    meta = await _daily().find_one({"_id": "meta"}) or {}
+    if meta.get("last_report") == today:
+        return
+    await _daily().update_one({"_id": "meta"}, {"$set": {"last_report": today}}, upsert=True)
+    await _notify(await _build_report(_today(1), "Kal ka report"))
+
+
+# --------------------------------------------------------------------------- #
+# background loop: save stats, finish timers, daily report, clean up
+# --------------------------------------------------------------------------- #
+async def _tick(n):
+    await _flush()
+    now = time.time()
+    for cid, until in list(UNTIL.items()):
+        if until and now >= until and not STATE.get(cid, NEW_GROUP_ON):
+            doc = await db.grp.find_one({"id": cid}) or {}
+            await _set(cid, True)
+            await _notify(f"⏱ Timer khatam: <b>{_e(doc.get('title', cid))}</b> ab 🟢 ON hai.")
+        elif until and now >= until:
+            UNTIL.pop(cid, None)
+    await _maybe_report()
+    if n % 120 == 0:  # about once an hour
+        for uid in [u for u, t in _blocked.items() if t < now]:
+            _blocked.pop(uid, None)
+        for uid in [u for u, dq in _flood.items() if not dq or now - dq[-1] > 600]:
+            _flood.pop(uid, None)
+        try:
+            await _reqs().delete_many({"$or": [
+                {"done": True, "done_ts": {"$lt": now - 30 * 86400}},
+                {"done": False, "ts": {"$lt": now - 60 * 86400}},
+            ]})
+        except Exception as e:
+            logger.warning(f"Raj panel: request cleanup failed: {e}")
+
+
+async def _loop():
+    n = 0
+    while True:
+        await asyncio.sleep(30)
+        try:
+            await _tick(n)
+        except Exception as e:
+            logger.error(f"Raj panel: background task error: {e}")
+        n += 1
+
+
+def _ensure_tasks(client):
+    global CLIENT, _task
+    CLIENT = client
+    if _task is None or _task.done():
+        _task = asyncio.get_running_loop().create_task(_loop())
+
+
+# --------------------------------------------------------------------------- #
+# anti-spam
+# --------------------------------------------------------------------------- #
+def _flooded(uid):
+    if FLOOD_MSGS <= 0 or FLOOD_SECS <= 0:
+        return False
+    now = time.time()
+    if _blocked.get(uid, 0) > now:
+        return True
+    dq = _flood.setdefault(uid, deque())
+    dq.append(now)
+    while dq and now - dq[0] > FLOOD_SECS:
+        dq.popleft()
+    if len(dq) > FLOOD_MSGS:
+        _blocked[uid] = now + FLOOD_BLOCK
+        dq.clear()
+        return True
+    return False
+
+
+# --------------------------------------------------------------------------- #
+# gates (run before every other plugin)
+# --------------------------------------------------------------------------- #
+@Client.on_message(filters.group & filters.incoming & ~filters.service, group=-1)
+async def raj_message_gate(client, message):
+    await _load()
+    _ensure_tasks(client)
+    cid = message.chat.id
+    uid = message.from_user.id if message.from_user else None
+    owner = uid is not None and uid in ADMINS
+
+    if _loaded and cid not in KNOWN:  # every group the bot sees shows up in /raj
+        await _ensure_saved(cid, message.chat.title or "")
+
+    if not owner:
+        if not is_on(cid):
+            raise StopPropagation
+        if uid is not None and _flooded(uid):
+            raise StopPropagation
+        txt = message.text or ""
+        if txt and not txt.startswith("/"):
+            _count(cid, "m")
+
+
+@Client.on_callback_query(group=-1)
+async def raj_callback_gate(client, query):
+    msg = query.message
+    if not msg or msg.chat.type not in (enums.ChatType.GROUP, enums.ChatType.SUPERGROUP):
+        return
+    await _load()
+    owner = query.from_user.id in ADMINS
+    if is_on(msg.chat.id) or owner:
+        if not owner and (query.data or "").startswith(("file", "sendfiles", "allfiles")):
+            _count(msg.chat.id, "f")
+        return
+    try:
+        await query.answer("🚫 Bot is OFF in this group.", show_alert=True)
+    except Exception:
+        pass
+    raise StopPropagation
+
+
+# --------------------------------------------------------------------------- #
+# new group alert
+# --------------------------------------------------------------------------- #
+@Client.on_message(filters.group & filters.new_chat_members, group=-1)
+async def raj_new_group(client, message):
+    try:
+        me = temp.ME or (await client.get_me()).id
+        if me not in [u.id for u in message.new_chat_members]:
+            return
+        cid = message.chat.id
+        if cid in ALERTED:
+            return
+        ALERTED.add(cid)
+        await _load()
+        _ensure_tasks(client)
+        _pend_daily["ng"] += 1
+        link, members = await _group_info(client, cid, create_link=False)
+        who = message.from_user.mention if message.from_user else "Anonymous"
+        status = "🟢 ON" if is_on(cid) else "🔴 OFF"
+        text = (
+            "<b>🆕 Naye group mein bot add hua</b>\n\n"
+            f"📛 {_e(message.chat.title)}\n"
+            f"🆔 <code>{cid}</code>\n"
+            f"👥 Members : <code>{members if members is not None else 'N/A'}</code>\n"
+            f"👤 Added by : {who}\n"
+            f"🔗 {_e(link) if link else 'link nahi mila'}\n"
+            f"⚙️ Abhi : <b>{status}</b>"
+        )
+        markup = Markup([
+            [Btn("🟢 ON karo", callback_data=f"rajg|a|{cid}|1"), Btn("🔴 OFF rakho", callback_data=f"rajg|a|{cid}|0")],
+            [Btn("🚪 Reject & Leave", callback_data=f"rajg|al|{cid}")],
+        ])
+        await _notify(text, markup)
+    except Exception as e:
+        logger.error(f"Raj panel: new group alert failed: {e}")
+
+
+# --------------------------------------------------------------------------- #
+# panel screens
+# --------------------------------------------------------------------------- #
+async def _render(page):
+    groups = await _all_groups()
+    total = len(groups)
+    on_count = sum(1 for g in groups if is_on(g["id"]))
+    pages = max(1, math.ceil(total / PAGE_SIZE))
+    page = min(max(page, 0), pages - 1)
+    chunk = groups[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
+
+    text = (
+        "<b>⚙️ Raj Control Panel</b>\n\n"
+        f"👥 Total groups : <code>{total}</code>\n"
+        f"🟢 ON : <code>{on_count}</code>    🔴 OFF : <code>{total - on_count}</code>\n"
+        f"🆕 New groups default : <b>{'ON' if NEW_GROUP_ON else 'OFF'}</b>\n\n"
+        "👇 Naam pe tap = ON/OFF   |   🔗 pe tap = card (link, stats, settings)\n"
+        f"📄 Page {page + 1}/{pages}"
+    )
+    if not total:
+        text += "\n\n<i>Abhi koi group nahi mila. Bot ko jis group mein pehla message milega, wo yahan aa jayega.</i>"
+
+    rows = []
+    for g in chunk:
+        icon = "🟢" if is_on(g["id"]) else "🔴"
+        rows.append([
+            Btn(f"{icon} {g['title'][:26]}", callback_data=f"rajg|t|{g['id']}|{page}"),
+            Btn("🔗", callback_data=f"rajg|i|{g['id']}|{page}"),
+        ])
+    if chunk:
+        rows.append([Btn("🟢 Sab ON", callback_data=f"rajg|ao|{page}"), Btn("🔴 Sab OFF", callback_data=f"rajg|af|{page}")])
+        rows.append([Btn("📋 Page ke links", callback_data=f"rajg|l|{page}"), Btn("🧹 Inactive", callback_data=f"rajg|ia|{page}")])
+        rows.append([Btn("📊 Stats", callback_data=f"rajg|sx|{page}"), Btn("📤 CSV", callback_data=f"rajg|ex|{page}")])
+    nav = []
+    if page > 0:
+        nav.append(Btn("◀️ Prev", callback_data=f"rajg|p|{page - 1}"))
+    nav.append(Btn("🔄 Refresh", callback_data=f"rajg|p|{page}"))
+    if page < pages - 1:
+        nav.append(Btn("Next ▶️", callback_data=f"rajg|p|{page + 1}"))
+    rows.append(nav)
+    rows.append([Btn("❌ Close", callback_data="close_data")])
+    return text, Markup(rows)
+
+
+async def _render_detail(client, cid, page):
+    doc = await db.grp.find_one({"id": cid}) or {}
+    title = doc.get("title") or str(cid)
+    link, members = await _group_info(client, cid)
+    on = is_on(cid)
+    banned = bool((doc.get("chat_status") or {}).get("is_disabled"))
+    try:
+        settings = await get_settings(cid)
+    except Exception:
+        settings = {}
+
+    lines = [
+        f"<b>{'🟢' if on else '🔴'} {_e(title)}</b>\n",
+        f"🆔 <code>{cid}</code>",
+        f"👥 Members : <code>{members if members is not None else 'N/A'}</code>",
+        f"⚙️ Bot : <b>{'ON' if on else 'OFF'}</b>" + (" (🚫 banned)" if banned else ""),
+        f"🔍 Searches : <code>{doc.get('raj_msgs', 0)}</code>   📥 Files : <code>{doc.get('raj_files', 0)}</code>",
+        f"🕒 Last active : {_ago(doc.get('raj_last'))}",
+    ]
+    until = UNTIL.get(cid)
+    if until and not STATE.get(cid, NEW_GROUP_ON) and until > time.time():
+        lines.append(f"⏱ ON hoga : {max(1, int((until - time.time()) // 60))} min mein")
+    lines.append(f"🔗 {_e(link) if link else '<i>link nahi mila (bot admin nahi ya group se hata diya gaya)</i>'}")
+
+    rows = []
+    if link:
+        rows.append([Btn("🔗 Group kholo", url=link)])
+    rows.append([Btn("🔴 OFF karo" if on else "🟢 ON karo", callback_data=f"rajg|d|{cid}|{page}")])
+    if on:
+        rows.append([Btn("⏱ 1h OFF", callback_data=f"rajg|m|{cid}|1|{page}"),
+                     Btn("⏱ 6h OFF", callback_data=f"rajg|m|{cid}|6|{page}"),
+                     Btn("⏱ 24h OFF", callback_data=f"rajg|m|{cid}|24|{page}")])
+    row = []
+    for code, (key, label) in SETTING_KEYS.items():
+        default = IS_VERIFY if key == "is_verify" else False
+        row.append(Btn(f"{'✅' if settings.get(key, default) else '❌'} {label}", callback_data=f"rajg|s|{cid}|{code}|{page}"))
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    rows.append([
+        Btn("🚪 Leave", callback_data=f"rajg|lv|{cid}|{page}"),
+        Btn("✅ Unban" if banned else "🚫 Ban", callback_data=f"rajg|{'ub' if banned else 'bn'}|{cid}|{page}"),
+        Btn("🗑 List se hatao", callback_data=f"rajg|rm|{cid}|{page}"),
+    ])
+    rows.append([Btn("⬅️ Back", callback_data=f"rajg|p|{page}")])
+    return "\n".join(lines), Markup(rows)
+
+
+async def _render_links(client, page):
+    groups = await _all_groups()
+    pages = max(1, math.ceil(len(groups) / PAGE_SIZE))
+    page = min(max(page, 0), pages - 1)
+    chunk = groups[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
+    infos = await asyncio.gather(*[_group_info(client, g["id"]) for g in chunk])
+    lines = [f"<b>📋 Group links  (page {page + 1}/{pages})</b>\n"]
+    for g, (link, members) in zip(chunk, infos):
+        icon = "🟢" if is_on(g["id"]) else "🔴"
+        lines.append(
+            f"{icon} <b>{_e(g['title'])}</b>\n"
+            f"🆔 <code>{g['id']}</code>  👥 {members if members is not None else 'N/A'}\n"
+            f"🔗 {_e(link) if link else '<i>link nahi mila</i>'}\n"
+        )
+    return "\n".join(lines), Markup([[Btn("⬅️ Back", callback_data=f"rajg|p|{page}")]])
+
+
+async def _inactive_list():
+    limit = time.time() - INACTIVE_DAYS * 86400
+    return [g for g in await _all_groups() if g["last"] and g["last"] < limit]
+
+
+def _confirm(text, yes, no):
+    return text, Markup([[Btn("✅ Haan", callback_data=yes), Btn("❌ Nahi", callback_data=no)]])
+
+
+async def _export_csv():
+    groups = await _all_groups()
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["title", "id", "bot_status", "banned", "searches", "file_taps", "last_active_ist", "link"])
+    for g in groups:
+        last = datetime.fromtimestamp(g["last"], IST).strftime("%Y-%m-%d %H:%M") if g["last"] else ""
+        w.writerow([g["title"], g["id"], "ON" if is_on(g["id"]) else "OFF", "yes" if g["banned"] else "no",
+                    g["msgs"], g["files"], last, g["link"] or ""])
+    out = io.BytesIO(buf.getvalue().encode("utf-8-sig"))
+    out.name = "raj_groups.csv"
+    return out, len(groups)
+
+
+# --------------------------------------------------------------------------- #
+# commands (private chat)
+# --------------------------------------------------------------------------- #
+@Client.on_message(filters.private & filters.command("raj") & filters.user(ADMINS))
+async def raj_panel(client, message):
+    await _load()
+    _ensure_tasks(client)
+    text, markup = await _render(0)
+    await message.reply_text(text, reply_markup=markup, disable_web_page_preview=True)
+
+
+@Client.on_message(filters.private & filters.command("rajstats") & filters.user(ADMINS))
+async def raj_stats(client, message):
+    await _load()
+    _ensure_tasks(client)
+    text = await _build_report(_today(), "Aaj ka report") + "\n\n" + await _build_report(_today(1), "Kal ka report")
+    await message.reply_text(text)
+
+
+@Client.on_message(filters.private & filters.command("rajexport") & filters.user(ADMINS))
+async def raj_export(client, message):
+    await _load()
+    doc, n = await _export_csv()
+    await client.send_document(message.chat.id, doc, caption=f"📤 {n} groups")
+
+
+@Client.on_message(filters.private & filters.command("rajcast") & filters.user(ADMINS))
+async def raj_cast(client, message):
+    await _load()
+    _ensure_tasks(client)
+    if not message.reply_to_message:
+        return await message.reply_text("Kisi message ko reply karke <code>/rajcast</code> likho. Wo sabhi 🟢 ON groups mein jayega.")
+    targets = [g for g in await _all_groups() if is_on(g["id"]) and not g["banned"]]
+    if not targets:
+        return await message.reply_text("Koi ON group nahi mila.")
+    token = uuid.uuid4().hex[:8]
+    CAST[token] = (message.chat.id, message.reply_to_message.id)
+    await message.reply_text(
+        f"📢 Ye message <b>{len(targets)}</b> ON groups mein bhejna hai?",
+        reply_markup=Markup([[Btn("✅ Haan, bhejo", callback_data=f"rajg|c|y|{token}"),
+                              Btn("❌ Cancel", callback_data=f"rajg|c|n|{token}")]]),
+    )
+
+
+async def _do_cast(client, status, from_chat, msg_id):
+    targets = [g for g in await _all_groups() if is_on(g["id"]) and not g["banned"]]
+    ok = fail = 0
+    for i, g in enumerate(targets, 1):
+        try:
+            try:
+                await client.copy_message(g["id"], from_chat, msg_id)
+            except FloodWait as fw:
+                await asyncio.sleep(getattr(fw, "value", 5) + 1)
+                await client.copy_message(g["id"], from_chat, msg_id)
+            ok += 1
+        except Exception as e:
+            fail += 1
+            logger.warning(f"Raj panel: cast to {g['id']} failed: {e}")
+        if i % 10 == 0:
+            try:
+                await status.edit_text(f"📢 Bhej raha hoon... {i}/{len(targets)}")
+            except Exception:
+                pass
+        await asyncio.sleep(0.4)
+    try:
+        await status.edit_text(f"📢 <b>Ho gaya</b>\n\n✅ Gaya : <code>{ok}</code>\n❌ Fail : <code>{fail}</code>")
+    except Exception:
+        pass
+
+
+# --------------------------------------------------------------------------- #
+# panel buttons
+# --------------------------------------------------------------------------- #
+async def _leave(client, cid):
+    try:
+        await client.leave_chat(cid)
+        return True
+    except Exception as e:
+        logger.warning(f"Raj panel: could not leave {cid}: {e}")
+        return False
+
+
+@Client.on_callback_query(filters.regex(r"^rajg\|") & filters.user(ADMINS))
+async def raj_panel_cb(client, query):
+    await _load()
+    _ensure_tasks(client)
+    p = query.data.split("|")
+    act = p[1]
+    ans = ""        # text shown as a small popup
+    result = None   # (text, markup) to show
+
+    if act == "p":
+        result = await _render(int(p[2]))
+
+    elif act in ("t", "d"):                              # toggle
+        cid, page = int(p[2]), int(p[3])
+        new = not is_on(cid)
+        await _set(cid, new)
+        ans = "🟢 ON kar diya" if new else "🔴 OFF kar diya"
+        result = await (_render(page) if act == "t" else _render_detail(client, cid, page))
+
+    elif act == "i":                                     # group card
+        result = await _render_detail(client, int(p[2]), int(p[3]))
+
+    elif act == "m":                                     # timer OFF
+        cid, hours, page = int(p[2]), int(p[3]), int(p[4])
+        await _set(cid, False, until=int(time.time() + hours * 3600))
+        ans = f"⏱ {hours} ghante ke liye OFF"
+        result = await _render_detail(client, cid, page)
+
+    elif act == "s":                                     # per-group setting toggle
+        cid, code, page = int(p[2]), p[3], int(p[4])
+        if code in SETTING_KEYS:
+            key = SETTING_KEYS[code][0]
+            settings = await get_settings(cid)
+            default = IS_VERIFY if key == "is_verify" else False
+            value = not settings.get(key, default)
+            await save_group_settings(cid, key, value)
+            ans = f"{SETTING_KEYS[code][1]} : {'ON' if value else 'OFF'}"
+        result = await _render_detail(client, cid, page)
+
+    elif act == "lv":                                    # leave
+        cid, page = int(p[2]), int(p[3])
+        result = _confirm("🚪 Bot is group ko chhod de?", f"rajg|lvy|{cid}|{page}", f"rajg|i|{cid}|{page}")
+    elif act == "lvy":
+        cid, page = int(p[2]), int(p[3])
+        ans = "Group chhod diya" if await _leave(client, cid) else "Leave nahi ho paya"
+        result = await _render(page)
+
+    elif act == "bn":                                    # ban group (same as /disable)
+        cid, page = int(p[2]), int(p[3])
+        result = _confirm("🚫 Group ko ban karke bot hata de? Wo bot dobara use nahi kar payega.",
+                          f"rajg|bny|{cid}|{page}", f"rajg|i|{cid}|{page}")
+    elif act == "bny":
+        cid, page = int(p[2]), int(p[3])
+        await db.disable_chat(cid, "Banned from Raj panel")
+        if cid not in temp.BANNED_CHATS:
+            temp.BANNED_CHATS.append(cid)
+        await _leave(client, cid)
+        ans = "🚫 Ban ho gaya"
+        result = await _render(page)
+    elif act == "ub":
+        cid, page = int(p[2]), int(p[3])
+        await db.re_enable_chat(cid)
+        if cid in temp.BANNED_CHATS:
+            temp.BANNED_CHATS.remove(cid)
+        ans = "✅ Unban ho gaya"
+        result = await _render_detail(client, cid, page)
+
+    elif act == "rm":                                    # remove from the list
+        cid, page = int(p[2]), int(p[3])
+        result = _confirm("🗑 Is group ko list aur database se hata dein? (Bot group mein rahega to wo dobara aa jayega)",
+                          f"rajg|rmy|{cid}|{page}", f"rajg|i|{cid}|{page}")
+    elif act == "rmy":
+        cid, page = int(p[2]), int(p[3])
+        await db.delete_chat(cid)
+        KNOWN.discard(cid)
+        STATE.pop(cid, None)
+        UNTIL.pop(cid, None)
+        ans = "🗑 Hata diya"
+        result = await _render(page)
+
+    elif act in ("ao", "af"):                            # all on / all off (ask)
+        page = int(p[2])
+        word = "ON" if act == "ao" else "OFF"
+        total = len(await _all_groups())
+        result = _confirm(f"⚠️ Saare <b>{total}</b> groups ko <b>{word}</b> karna hai?", f"rajg|{act}y|{page}", f"rajg|p|{page}")
+    elif act in ("aoy", "afy"):
+        page = int(p[2])
+        value = act == "aoy"
+        for g in await _all_groups():
+            await _set(g["id"], value, g["title"])
+        ans = "Sab ON kar diye" if value else "Sab OFF kar diye"
+        result = await _render(page)
+
+    elif act == "l":                                     # links of the page
+        ans = "Links la raha hoon..."
+        result = await _render_links(client, int(p[2]))
+
+    elif act == "ia":                                    # inactive groups
+        page = int(p[2])
+        inactive = await _inactive_list()
+        lines = [f"<b>🧹 Inactive groups</b>  ({INACTIVE_DAYS}+ din se chup)\n",
+                 f"Total : <code>{len(inactive)}</code>\n"]
+        for g in inactive[:20]:
+            lines.append(f"{'🟢' if is_on(g['id']) else '🔴'} {_e(g['title'])}  <i>({_ago(g['last'])})</i>")
+        if len(inactive) > 20:
+            lines.append(f"... aur {len(inactive) - 20}")
+        if not inactive:
+            lines.append("<i>Koi inactive group nahi. (Activity ka record ab se banna shuru hua hai.)</i>")
+        rows = []
+        if inactive:
+            rows.append([Btn("🔴 Sabko OFF karo", callback_data=f"rajg|iay|{page}")])
+        rows.append([Btn("⬅️ Back", callback_data=f"rajg|p|{page}")])
+        result = ("\n".join(lines), Markup(rows))
+    elif act == "iay":
+        page = int(p[2])
+        inactive = await _inactive_list()
+        for g in inactive:
+            await _set(g["id"], False, g["title"])
+        ans = f"{len(inactive)} groups OFF kiye"
+        result = await _render(page)
+
+    elif act == "sx":                                    # stats screen
+        page = int(p[2])
+        text = await _build_report(_today(), "Aaj ka report") + "\n\n" + await _build_report(_today(1), "Kal ka report")
+        result = (text, Markup([[Btn("⬅️ Back", callback_data=f"rajg|p|{page}")]]))
+
+    elif act == "ex":                                    # CSV
+        doc, n = await _export_csv()
+        await client.send_document(query.message.chat.id, doc, caption=f"📤 {n} groups")
+        ans = "CSV bhej di"
+        result = await _render(int(p[2]))
+
+    elif act == "a":                                     # new-group alert: ON / OFF
+        cid, val = int(p[2]), p[3] == "1"
+        title = ""
+        try:
+            title = (await client.get_chat(cid)).title or ""
+        except Exception:
+            pass
+        await _ensure_saved(cid, title)
+        await _set(cid, val, title)
+        ans = "🟢 ON kar diya" if val else "🔴 OFF rakha"
+        result = ((query.message.text.html if getattr(query.message.text, "html", None) else str(query.message.text))
+                  + f"\n\n✅ <b>{'ON' if val else 'OFF'} kar diya</b>", Markup([[Btn("⚙️ Panel kholo", callback_data="rajg|p|0")]]))
+    elif act == "al":                                    # new-group alert: reject & leave
+        cid = int(p[2])
+        ok = await _leave(client, cid)
+        await db.delete_chat(cid)
+        KNOWN.discard(cid)
+        STATE.pop(cid, None)
+        ans = "Reject kiya" if ok else "Leave nahi ho paya"
+        result = ((query.message.text.html if getattr(query.message.text, "html", None) else str(query.message.text))
+                  + "\n\n🚪 <b>Reject kiya, bot group se nikal gaya</b>", None)
+
+    elif act == "c":                                     # broadcast confirmation
+        yes, token = p[2] == "y", p[3]
+        data = CAST.pop(token, None)
+        if not yes or not data:
+            ans = "Cancel"
+            result = ("❌ Cancel ho gaya." if not data or not yes else "", None)
+        else:
+            ans = "Bhej raha hoon..."
+            await query.message.edit_text("📢 Shuru ho raha hai...")
+            _spawn(_do_cast(client, query.message, data[0], data[1]))
+            await query.answer(ans)
+            return
+
+    await query.answer(ans)
+    if result:
+        text, markup = result
+        try:
+            await query.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+        except MessageNotModified:
+            pass
+
+
+# --------------------------------------------------------------------------- #
+# quick switch inside a group:  /raj on | /raj off | /raj status
+# --------------------------------------------------------------------------- #
+@Client.on_message(filters.group & filters.command("raj") & filters.user(ADMINS))
+async def raj_group_cmd(client, message):
+    await _load()
+    _ensure_tasks(client)
+    arg = message.command[1].lower() if len(message.command) > 1 else "status"
+    cid = message.chat.id
+    if arg in ("on", "off"):
+        await _set(cid, arg == "on", message.chat.title)
+        await message.reply_text("🟢 <b>Bot is ON in this group.</b>" if arg == "on"
+                                 else "🔴 <b>Bot is OFF in this group.</b>")
+    else:
+        await message.reply_text("🟢 <b>Bot is ON in this group.</b>" if is_on(cid)
+                                 else "🔴 <b>Bot is OFF in this group.</b>")
+
+
+# --------------------------------------------------------------------------- #
+# request tracker: remember /request and #request, tell the user when the file arrives
+# --------------------------------------------------------------------------- #
+REQ_RE = re.compile(r"(?is)(?:#request|/request(?:@\w+)?)\s+(.+)")
+
+
+@Client.on_message(filters.group & filters.incoming & filters.text, group=3)
+async def raj_request_capture(client, message):
+    try:
+        if not message.from_user:
+            return
+        m = REQ_RE.search(message.text or "")
+        if not m:
+            return
+        text = m.group(1).strip()[:150]
+        tokens = _tokens(text)
+        if not tokens:
+            return
+        uid = message.from_user.id
+        if await _reqs().find_one({"user_id": uid, "tokens": tokens, "done": False}):
+            return
+        await _reqs().insert_one({
+            "user_id": uid, "name": message.from_user.first_name or "", "chat_id": message.chat.id,
+            "text": text, "tokens": tokens, "ts": int(time.time()), "done": False,
+        })
+        _pend_daily["rq"] += 1
+    except Exception as e:
+        logger.error(f"Raj panel: request capture failed: {e}")
+
+
+@Client.on_message(filters.chat(CHANNELS) & (filters.document | filters.video | filters.audio), group=5)
+async def raj_new_file(client, message):
+    try:
+        media = message.document or message.video or message.audio
+        name = getattr(media, "file_name", None) or (message.caption or "")
+        file_tokens = set(re.findall(r"\w+", name.lower()))
+        if not file_tokens:
+            return
+        _ensure_tasks(client)
+        cutoff = int(time.time()) - 60 * 86400
+        cursor = _reqs().find({"done": False, "ts": {"$gt": cutoff}}).limit(3000)
+        matched = []
+        async for req in cursor:
+            toks = req.get("tokens") or []
+            if toks and set(toks) <= file_tokens:
+                matched.append(req)
+        for req in matched[:40]:
+            await _fulfil(client, req, name)
+            await asyncio.sleep(0.2)
+    except Exception as e:
+        logger.error(f"Raj panel: request matching failed: {e}")
+
+
+async def _fulfil(client, req, file_name):
+    text = (
+        "✅ <b>Tumhari request wali movie aa gayi!</b>\n\n"
+        f"📝 Request : <i>{_e(req.get('text', ''))}</i>\n"
+        f"🎬 File : <code>{_e(file_name[:120])}</code>\n\n"
+        "Group mein jaake naam search karo 👇"
+    )
+    markup = Markup([[Btn("🔍 Search karo", url=GRP_LNK)]]) if GRP_LNK else None
+    sent = False
+    try:
+        await client.send_message(req["user_id"], text, reply_markup=markup)
+        sent = True
+    except FloodWait as fw:
+        await asyncio.sleep(getattr(fw, "value", 5) + 1)
+    except Exception:
+        pass
+    if not sent and is_on(req["chat_id"]):  # user never started the bot -> tell them in the group
+        try:
+            mention = f'<a href="tg://user?id={req["user_id"]}">{_e(req.get("name") or "User")}</a>'
+            await client.send_message(req["chat_id"], f"{mention}\n\n{text}", reply_markup=markup)
+            sent = True
+        except Exception:
+            pass
+    try:
+        await _reqs().update_one({"_id": req["_id"]}, {"$set": {"done": True, "done_ts": int(time.time())}})
+        if sent:
+            _pend_daily["rf"] += 1
+    except Exception as e:
+        logger.error(f"Raj panel: could not close request: {e}")
