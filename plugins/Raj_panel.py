@@ -36,6 +36,10 @@
 #       to a user right after the bot delivers a movie file.
 #   14. Stream/download link = premium only when PREMIUM_STREAM_MODE is set
 #       (hard check, so old buttons of free users stop working too).
+#   16. Time words for /add_premium and /add_redeem are forgiving: 1d, 1day, 1days,
+#       1 day, 1h, 1hour, 1min, 1month, 1year ... all work.
+#   15. /raj -> Switches (live ON/OFF of bot-wide features, saved in the DB, works
+#       without redeploy) and Variables (every env variable, set or default).
 #
 #  Optional environment variables
 #    NEW_GROUP_DEFAULT = on | off   state of groups you never touched (on)
@@ -433,6 +437,8 @@ def _ensure_tasks(client):
     global CLIENT, _task
     CLIENT = client
     _late_poster_patch()
+    if not _vars_applied:
+        asyncio.get_running_loop().create_task(_apply_saved_vars())
     if _task is None or _task.done():
         _task = asyncio.get_running_loop().create_task(_loop())
 
@@ -608,6 +614,7 @@ async def _render(page):
         rows.append([Btn("🟢 Sab ON", callback_data=f"rajg|ao|{page}"), Btn("🔴 Sab OFF", callback_data=f"rajg|af|{page}")])
         rows.append([Btn("📋 Page ke links", callback_data=f"rajg|l|{page}"), Btn("🧹 Inactive", callback_data=f"rajg|ia|{page}")])
         rows.append([Btn("📊 Stats", callback_data=f"rajg|sx|{page}"), Btn("📤 CSV", callback_data=f"rajg|ex|{page}")])
+    rows.append([Btn("⚙️ Switches", callback_data="rajg|vs|0"), Btn("📋 Variables", callback_data="rajg|vl|0")])
     rows.append([Btn("📖 Commands", callback_data="rajg|cl")])
     nav = []
     if page > 0:
@@ -736,6 +743,208 @@ def _cmd_page(sec, page):
         nav.append(Btn("Next ▶️", callback_data=f"rajg|cm|{sec}|{page + 1}"))
     rows = [nav] if nav else []
     rows.append([Btn("📚 Sections", callback_data="rajg|cl"), Btn("⬅️ Panel", callback_data="rajg|p|0")])
+    return "\n".join(lines), Markup(rows)
+
+
+# --------------------------------------------------------------------------- #
+# Switches (live ON/OFF) and Variables list
+# --------------------------------------------------------------------------- #
+# kind "info": a bool in info.py, flipped in info and in every loaded module that copied it
+# kind "own" : a flag inside this file
+# kind "db"  : the bot's own database switch (same as /pm_search and /movie_update)
+SWITCHES = [
+    ("PREMIUM_STREAM_MODE", "Stream: Premium only", "info"),
+    ("STREAM_MODE", "Stream/Download button", "info"),
+    ("EMOJI_MODE", "Bot's own reaction", "info"),
+    ("RAJ_REACT", "Raj reaction (movie)", "own"),
+    ("RAJ_OFF_NOTICE", "OFF-group notice", "own"),
+    ("RAJ_COLOR_BUTTONS", "Colour buttons", "own"),
+    ("RAJ_TMDB_SEARCH", "TMDB poster (search)", "own"),
+    ("PM_SEARCH", "PM search", "db"),
+    ("MOVIE_UPDATE", "Update channel post", "db"),
+    ("TMDB_POSTER", "TMDB poster (channel)", "info"),
+    ("MELCOW_NEW_USERS", "Welcome new users", "info"),
+    ("PROTECT_CONTENT", "Protect content", "info"),
+    ("SPELL_CHECK_REPLY", "Spell check reply", "info"),
+    ("LINK_PREVIEW", "Link preview in post", "info"),
+    ("LANDSCAPE_POSTER", "Landscape poster", "info"),
+    ("NO_RESULTS_MSG", "No-result log msg", "info"),
+    ("BUTTON_MODE", "Button mode (new grp)", "info"),
+    ("IMDB", "IMDB poster (new grp)", "info"),
+    ("AUTO_DELETE", "Auto delete (new grp)", "info"),
+]
+SW_PER_PAGE = 10
+SECRET_HINTS = ("TOKEN", "HASH", "KEY", "SECRET", "PASSWORD", "URI", "MONGO", "SESSION")
+_vars_applied = False
+
+
+def _vars_col():
+    return db.db["raj_vars"]
+
+
+def _bot_id():
+    try:
+        return CLIENT.me.id
+    except Exception:
+        return temp.ME
+
+
+def _set_info_flag(name, value):
+    import info as _i
+    setattr(_i, name, value)
+    if isinstance(globals().get(name), bool):
+        globals()[name] = value
+    for mname, mod in list(sys.modules.items()):
+        try:
+            if mod is not None and mname != "info" and isinstance(getattr(mod, name, None), bool):
+                setattr(mod, name, value)
+        except Exception:
+            pass
+
+
+def _set_own_flag(name, value):
+    global REACT_ON, OFF_NOTICE, COLOR_BTNS, POSTER_SOURCE
+    if name == "RAJ_REACT":
+        REACT_ON = value
+        if value:
+            _install_react_patch()
+    elif name == "RAJ_OFF_NOTICE":
+        OFF_NOTICE = value
+    elif name == "RAJ_COLOR_BUTTONS":
+        COLOR_BTNS = value
+    elif name == "RAJ_TMDB_SEARCH":
+        POSTER_SOURCE = "tmdb" if value else "imdb"
+
+
+async def _get_switch(name, kind):
+    if kind == "info":
+        import info as _i
+        return bool(getattr(_i, name, False))
+    if kind == "own":
+        return {"RAJ_REACT": REACT_ON, "RAJ_OFF_NOTICE": OFF_NOTICE, "RAJ_COLOR_BUTTONS": COLOR_BTNS,
+                "RAJ_TMDB_SEARCH": POSTER_SOURCE == "tmdb"}[name]
+    if name == "PM_SEARCH":
+        return bool(await db.pm_search_status(_bot_id()))
+    return bool(await db.movie_update_status(_bot_id()))
+
+
+async def _put_switch(name, kind, value):
+    if kind == "info":
+        _set_info_flag(name, value)
+    elif kind == "own":
+        _set_own_flag(name, value)
+    elif name == "PM_SEARCH":
+        await db.update_pm_search_status(_bot_id(), value)
+        return
+    else:
+        await db.update_movie_update_status(_bot_id(), value)
+        return
+    await _vars_col().update_one({"_id": name}, {"$set": {"value": value}}, upsert=True)
+
+
+async def _apply_saved_vars():
+    """After a restart the switches saved from the panel win over the Render env values."""
+    global _vars_applied
+    if _vars_applied:
+        return
+    _vars_applied = True
+    try:
+        kinds = {n: k for n, _, k in SWITCHES}
+        async for d in _vars_col().find({}):
+            k = kinds.get(d["_id"])
+            if k == "info":
+                _set_info_flag(d["_id"], bool(d["value"]))
+            elif k == "own":
+                _set_own_flag(d["_id"], bool(d["value"]))
+    except Exception as e:
+        logger.warning(f"Raj panel: could not load saved switches: {e}")
+
+
+async def _render_switches(page):
+    pages = max(1, math.ceil(len(SWITCHES) / SW_PER_PAGE))
+    page = max(0, min(page, pages - 1))
+    chunk = SWITCHES[page * SW_PER_PAGE:(page + 1) * SW_PER_PAGE]
+    rows, row = [], []
+    for i, (name, label, kind) in enumerate(chunk, start=page * SW_PER_PAGE):
+        try:
+            on = await _get_switch(name, kind)
+        except Exception:
+            on = False
+        row.append(Btn(f"{'✅' if on else '❌'} {label}", callback_data=f"rajg|vt|{i}|{page}"))
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    nav = []
+    if page > 0:
+        nav.append(Btn("◀️ Prev", callback_data=f"rajg|vs|{page - 1}"))
+    if page < pages - 1:
+        nav.append(Btn("Next ▶️", callback_data=f"rajg|vs|{page + 1}"))
+    if nav:
+        rows.append(nav)
+    rows.append([Btn("📋 Variables list", callback_data="rajg|vl|0"), Btn("⬅️ Panel", callback_data="rajg|p|0")])
+    text = (f"⚙️ <b>Bot switches</b>  (page {page + 1}/{pages})\n"
+            "Dabate hi turant ON/OFF — redeploy nahi chahiye, restart ke baad bhi yaad rahega.\n"
+            "<i>(new grp) = sirf naye groups ka default; purane groups /settings ya /raj se.</i>")
+    return text, Markup(rows)
+
+
+def _env_catalog():
+    """Every environment variable the bot reads (parsed from info.py) + the Raj ones."""
+    out, seen = [], set()
+    try:
+        import info as _i
+        src = open(os.path.join(os.path.dirname(_i.__file__), "info.py"), encoding="utf-8").read()
+        for line in src.splitlines():
+            names = re.findall(r"(?:environ|getenv)(?:\.get)?\(\s*[\"'](\w+)[\"']", line) + \
+                    re.findall(r"environ\[[\"'](\w+)[\"']\]", line)
+            note = line.split("#", 1)[1].strip() if "#" in line else ""
+            for n in names:
+                if n not in seen:
+                    seen.add(n)
+                    out.append((n, note[:70]))
+    except Exception as e:
+        logger.warning(f"Raj panel: could not read info.py: {e}")
+    extra = [
+        ("RAJ_REACT", "Movie message pe reaction (1/0)"), ("RAJ_REACT_EMOJIS", "Reaction emojis, comma se"),
+        ("RAJ_POSTER_SOURCE", "tmdb | imdb search poster"), ("RAJ_OFF_NOTICE", "OFF group notice (1/0)"),
+        ("RAJ_OFF_PRICE_INR", "Notice mein rupee price"), ("RAJ_OWNER_USERNAME", "Notice mein owner username"),
+        ("RAJ_OFF_NOTICE_SECS", "Notice gap (seconds)"), ("RAJ_PROMO_COOLDOWN", "Promo gap per user (seconds)"),
+        ("RAJ_COLOR_BUTTONS", "Colour buttons (1/0)"), ("RAJ_REPORT_HOUR", "Daily report hour (IST)"),
+        ("RAJ_FLOOD_MSGS", "Anti-flood messages"), ("RAJ_FLOOD_SECS", "Anti-flood window"),
+        ("RAJ_FLOOD_BLOCK", "Anti-flood block seconds"), ("RAJ_INACTIVE_DAYS", "Inactive group days"),
+        ("NEW_GROUP_DEFAULT", "New group on/off"),
+    ]
+    for n, note in extra:
+        if n not in seen:
+            seen.add(n)
+            out.append((n, note))
+    return out
+
+
+async def _render_vars(page):
+    cat = _env_catalog()
+    pages = max(1, math.ceil(len(cat) / CMD_PER_PAGE))
+    page = max(0, min(page, pages - 1))
+    lines = [f"📋 <b>Variables</b>  (page {page + 1}/{pages}, kul {len(cat)})",
+             "✅ = Render mein set hai · ▫️ = default chal raha hai", ""]
+    for name, note in cat[page * CMD_PER_PAGE:(page + 1) * CMD_PER_PAGE]:
+        val = os.environ.get(name)
+        if val is None:
+            state = "▫️ default"
+        elif any(h in name.upper() for h in SECRET_HINTS):
+            state = "✅ set (chhupa hua)"
+        else:
+            state = f"✅ {html.escape(val[:35])}"
+        lines.append(f"<code>{name}</code> — {state}" + (f"\n   <i>{html.escape(note)}</i>" if note else ""))
+    nav = []
+    if page > 0:
+        nav.append(Btn("◀️ Prev", callback_data=f"rajg|vl|{page - 1}"))
+    if page < pages - 1:
+        nav.append(Btn("Next ▶️", callback_data=f"rajg|vl|{page + 1}"))
+    rows = [nav] if nav else []
+    rows.append([Btn("⚙️ Switches", callback_data="rajg|vs|0"), Btn("⬅️ Panel", callback_data="rajg|p|0")])
     return "\n".join(lines), Markup(rows)
 
 
@@ -922,6 +1131,20 @@ async def raj_panel_cb(client, query):
 
     if act == "p":
         result = await _render(int(p[2]))
+
+    elif act == "vs":                                    # switches screen
+        result = await _render_switches(int(p[2]))
+
+    elif act == "vt":                                    # flip one switch
+        idx, page = int(p[2]), int(p[3])
+        name, label, kind = SWITCHES[idx]
+        new = not await _get_switch(name, kind)
+        await _put_switch(name, kind, new)
+        ans = f"{label}: {'ON' if new else 'OFF'}"
+        result = await _render_switches(page)
+
+    elif act == "vl":                                    # variables list
+        result = await _render_vars(int(p[2]))
 
     elif act == "cl":                                    # command guide: sections
         result = _cmd_sections()
@@ -1322,6 +1545,7 @@ def _late_poster_patch():
         _poster_late_done = True
         _install_poster_patch()
         _install_react_patch()
+        _install_seconds_patch()
 
 
 _install_poster_patch()
@@ -1385,7 +1609,8 @@ def _install_react_patch():
                 key = (msg.chat.id, msg.id)
                 chat = getattr(msg.chat, "type", None)
                 is_group = chat is not None and "group" in str(chat).lower()
-                if (is_group and key not in _reacted and not t.startswith(("/", ",", "!", "."))
+                if (is_group and REACT_ON and not getattr(sys.modules.get("info"), "EMOJI_MODE", False)
+                        and key not in _reacted and not t.startswith(("/", ",", "!", "."))
                         and 2 < len(t) < 100
                         and (await get_settings(msg.chat.id)).get("raj_react", True)):
                     if len(_reacted) > 2000:
@@ -1624,3 +1849,44 @@ async def premium_stream_gate(client, query):
     except Exception:
         pass
     raise StopPropagation
+
+
+# --------------------------------------------------------------------------- #
+# forgiving time words  (1d / 1day / 1days / 1 day / 1h / 1hour / 1min / 1month ...)
+# --------------------------------------------------------------------------- #
+_UNIT_SECONDS = (
+    (("s", "sec", "secs", "second", "seconds"), 1),
+    (("m", "min", "mins", "minute", "minutes"), 60),
+    (("h", "hr", "hrs", "hour", "hours"), 3600),
+    (("d", "day", "days"), 86400),
+    (("w", "week", "weeks"), 86400 * 7),
+    (("mo", "month", "months"), 86400 * 30),
+    (("y", "yr", "yrs", "year", "years"), 86400 * 365),
+)
+
+
+async def _tolerant_seconds(time_string):
+    m_ = re.fullmatch(r"\s*(\d+)\s*([A-Za-z]+)\s*", str(time_string or ""))
+    if m_:
+        value, unit = int(m_.group(1)), m_.group(2).lower()
+        for names, mult in _UNIT_SECONDS:
+            if unit in names:
+                return value * mult
+    return 0
+
+
+_tolerant_seconds._raj_secs = True
+
+
+def _install_seconds_patch():
+    try:
+        import utils as _u
+    except Exception:
+        return
+    cur = getattr(_u, "get_seconds", None)
+    if cur is None or getattr(cur, "_raj_secs", False):
+        return
+    for name, mod in list(sys.modules.items()):
+        if mod is not None and getattr(mod, "get_seconds", None) is cur:
+            mod.get_seconds = _tolerant_seconds
+    _u.get_seconds = _tolerant_seconds
