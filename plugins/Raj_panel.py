@@ -43,6 +43,10 @@
 #    RAJ_FLOOD_BLOCK   = 60   seconds the spammer is ignored
 #    RAJ_INACTIVE_DAYS = 30   days without activity = inactive
 #    RAJ_POSTER_SOURCE = tmdb | imdb   poster for search results (tmdb)
+#    RAJ_OFF_NOTICE = 1 | 0            OFF group: tell users to contact owner (1)
+#    RAJ_OFF_PRICE_INR = 95            rupee price shown next to $1
+#    RAJ_OWNER_USERNAME = raj_dev_01   username shown in that notice
+#    RAJ_OFF_NOTICE_SECS = 600         min gap between notices per group
 #    RAJ_PROMO_COOLDOWN = 60           seconds between promos to the same user
 #    RAJ_REACT = 1 | 0                 react on movie search messages (1)
 #    RAJ_REACT_EMOJIS = 👍,❤️,🔥,🎉   emojis picked at random
@@ -447,6 +451,44 @@ def _flooded(uid):
 
 
 # --------------------------------------------------------------------------- #
+# notice shown in a group that is switched OFF
+# --------------------------------------------------------------------------- #
+OFF_NOTICE = os.environ.get("RAJ_OFF_NOTICE", "1").strip() not in ("0", "false", "False", "no")
+OFF_PRICE_INR = os.environ.get("RAJ_OFF_PRICE_INR", "95").strip()
+OWNER_USERNAME = os.environ.get("RAJ_OWNER_USERNAME", "raj_dev_01").strip().lstrip("@")
+OFF_NOTICE_SECS = _env_int("RAJ_OFF_NOTICE_SECS", 600)
+_off_last = {}
+
+
+async def _off_notice(client, message):
+    try:
+        if not OFF_NOTICE or not message.text or (message.from_user and message.from_user.is_bot):
+            return
+        cid = message.chat.id
+        now = time.time()
+        if now - _off_last.get(cid, 0) < OFF_NOTICE_SECS:
+            return
+        _off_last[cid] = now
+        text = (
+            "⚠️ <b>This group's bot service is currently inactive.</b>\n\n"
+            "To activate it, please contact the owner.\n"
+            f"💰 Server cost: <b>$1</b> (≈ ₹{OFF_PRICE_INR}) – this covers the bot's server charges.\n\n"
+            f"👤 Owner: @{OWNER_USERNAME}"
+        )
+        sent = await message.reply_text(text, disable_web_page_preview=True)
+
+        async def _del():
+            await asyncio.sleep(120)
+            try:
+                await sent.delete()
+            except Exception:
+                pass
+        asyncio.create_task(_del())
+    except Exception as e:
+        logger.debug(f"Raj panel: off notice failed: {e}")
+
+
+# --------------------------------------------------------------------------- #
 # gates (run before every other plugin)
 # --------------------------------------------------------------------------- #
 @Client.on_message(filters.group & filters.incoming & ~filters.service, group=-1)
@@ -462,6 +504,7 @@ async def raj_message_gate(client, message):
 
     if not owner:
         if not is_on(cid):
+            await _off_notice(client, message)
             raise StopPropagation
         if uid is not None and _flooded(uid):
             raise StopPropagation
@@ -558,6 +601,7 @@ async def _render(page):
         rows.append([Btn("🟢 Sab ON", callback_data=f"rajg|ao|{page}"), Btn("🔴 Sab OFF", callback_data=f"rajg|af|{page}")])
         rows.append([Btn("📋 Page ke links", callback_data=f"rajg|l|{page}"), Btn("🧹 Inactive", callback_data=f"rajg|ia|{page}")])
         rows.append([Btn("📊 Stats", callback_data=f"rajg|sx|{page}"), Btn("📤 CSV", callback_data=f"rajg|ex|{page}")])
+    rows.append([Btn("📖 Commands", callback_data="rajg|cl")])
     nav = []
     if page > 0:
         nav.append(Btn("◀️ Prev", callback_data=f"rajg|p|{page - 1}"))
@@ -567,6 +611,125 @@ async def _render(page):
     rows.append(nav)
     rows.append([Btn("❌ Close", callback_data="close_data")])
     return text, Markup(rows)
+
+
+# --------------------------------------------------------------------------- #
+# command guide : /raj -> "Commands" (sections, 10 per page, with examples)
+# --------------------------------------------------------------------------- #
+CMD_PER_PAGE = 10
+CMD_GUIDE = [
+    ("⭐ Premium", [
+        ("/plan", "Premium plans dekho", "/plan"),
+        ("/myplan", "Apna premium status", "/myplan"),
+        ("/add_premium", "User ko premium do (ID + time)", "/add_premium 123456789 30d"),
+        ("/remove_premium", "Premium hatao", "/remove_premium 123456789"),
+        ("/get_premium", "Kisi ka premium status", "/get_premium 123456789"),
+        ("/premium_users", "Sab premium users ki list", "/premium_users"),
+        ("/add_redeem", "Redeem codes banao", "/add_redeem 1d 5"),
+        ("/redeem", "User redeem code lagata hai", "/redeem ABC123XYZ"),
+        ("/trial_reset", "Free trial reset karo", "/trial_reset 123456789"),
+    ]),
+    ("🎬 Movie / Search", [
+        ("/start", "Bot start / file deep-link", "/start"),
+        ("/movies", "Latest movies list", "/movies"),
+        ("/series", "Latest series list", "/series"),
+        ("/trendlist", "Trending searches", "/trendlist"),
+        ("/top_search", "Top searched words", "/top_search"),
+        ("/imdb", "Movie ki IMDb info", "/imdb Pushpa 2"),
+        ("/request", "Movie request karo", "/request Kalki 2898 AD"),
+        ("/pm_search", "PM mein search on/off", "/pm_search on"),
+        ("/font", "Text ka font style badlo", "/font Raj Dev"),
+        ("/img", "Photo ko link banao (reply karke)", "/img  (photo pe reply)"),
+    ]),
+    ("🛠 Group Settings", [
+        ("/settings", "Group ki settings panel", "/settings"),
+        ("/set_template", "IMDb caption template", "/set_template"),
+        ("/set_caption", "File ka caption", "/set_caption {file_name}"),
+        ("/set_shortner", "Link shortener 1", "/set_shortner site.com API_KEY"),
+        ("/set_shortner_2", "Link shortener 2", "/set_shortner_2 site.com API_KEY"),
+        ("/set_shortner_3", "Link shortener 3", "/set_shortner_3 site.com API_KEY"),
+        ("/set_tutorial", "Verify tutorial link 1", "/set_tutorial https://t.me/..."),
+        ("/set_time", "Verify time (seconds)", "/set_time 3600"),
+        ("/set_fsub", "Force-subscribe channel", "/set_fsub -1001234567890"),
+        ("/set_log_channel", "Group ka log channel", "/set_log_channel -1001234567890"),
+        ("/verify", "Group verify on/off", "/verify off"),
+        ("/del_msg", "Auto-delete message set", "/del_msg"),
+    ]),
+    ("👑 Admin / Users", [
+        ("/users", "Total users", "/users"),
+        ("/chats", "Total groups list", "/chats"),
+        ("/stats", "Bot ki database stats", "/stats"),
+        ("/ban", "User ban karo", "/ban 123456789 spam"),
+        ("/unban", "User unban karo", "/unban 123456789"),
+        ("/details", "User/group details", "/details 123456789"),
+        ("/id", "ID dekho", "/id"),
+        ("/info", "User ki info", "/info 123456789"),
+        ("/send", "User ko message bhejo", "/send 123456789 (message pe reply)"),
+        ("/leave", "Bot group chhode", "/leave -1001234567890"),
+        ("/disable", "Group ko ban karo", "/disable -1001234567890 reason"),
+        ("/enable", "Group ban hatao", "/enable -1001234567890"),
+        ("/invite", "Group ka invite link", "/invite -1001234567890"),
+    ]),
+    ("📢 Broadcast / Files", [
+        ("/broadcast", "Sab users ko message (reply)", "/broadcast  (message pe reply)"),
+        ("/grp_broadcast", "Sab groups ko message (reply)", "/grp_broadcast  (message pe reply)"),
+        ("/movie_update", "Update channel notice on/off", "/movie_update on"),
+        ("/delete", "File delete (reply karke)", "/delete  (file pe reply)"),
+        ("/deletefiles", "Keyword wali sab files delete", "/deletefiles camrip"),
+        ("/deleteall", "Database ki sab files delete", "/deleteall"),
+        ("/setskip", "Indexing skip number", "/setskip 100"),
+        ("/clear_junk", "Dead users hatao", "/clear_junk"),
+        ("/junk_group", "Dead groups hatao", "/junk_group"),
+        ("/delreq", "Join-request data saaf", "/delreq"),
+        ("/resetallgroup", "Sab groups ki setting reset", "/resetallgroup"),
+    ]),
+    ("🧰 System", [
+        ("/commands", "Bot ke commands list", "/commands"),
+        ("/alive", "Bot zinda hai ya nahi", "/alive"),
+        ("/ping", "Bot ki speed", "/ping"),
+        ("/system", "Server ki info", "/system"),
+        ("/logs", "Error log file", "/logs"),
+        ("/restart", "Bot restart", "/restart"),
+        ("/reload", "Bot reload", "/reload"),
+        ("/stickerid", "Sticker ID (reply)", "/stickerid  (sticker pe reply)"),
+    ]),
+    ("🤖 Raj Panel", [
+        ("/raj", "Groups ON/OFF panel (PM)", "/raj"),
+        ("/raj on|off|status", "Group ke andar on/off/status", "/raj off"),
+        ("/rajstats", "Aaj/kal ka report", "/rajstats"),
+        ("/rajexport", "Groups ki CSV file", "/rajexport"),
+        ("/rajcast", "ON groups ko message (reply)", "/rajcast  (message pe reply)"),
+        ("/promo", "Movie ke baad jaane wale posts", "/promo"),
+        ("/cancel", "Post add karna cancel", "/cancel"),
+    ]),
+]
+
+
+def _cmd_sections():
+    rows = []
+    for i, (name, items) in enumerate(CMD_GUIDE):
+        rows.append([Btn(f"{name} ({len(items)})", callback_data=f"rajg|cm|{i}|0")])
+    rows.append([Btn("⬅️ Back", callback_data="rajg|p|0")])
+    total = sum(len(i) for _, i in CMD_GUIDE)
+    return (f"📖 <b>Commands guide</b>\nKul {total} commands. Section chuno:", Markup(rows))
+
+
+def _cmd_page(sec, page):
+    name, items = CMD_GUIDE[sec]
+    pages = max(1, math.ceil(len(items) / CMD_PER_PAGE))
+    page = max(0, min(page, pages - 1))
+    chunk = items[page * CMD_PER_PAGE:(page + 1) * CMD_PER_PAGE]
+    lines = [f"📖 <b>{name}</b>  (page {page + 1}/{pages})", ""]
+    for cmd, desc, example in chunk:
+        lines.append(f"<b>{html.escape(cmd)}</b> — {html.escape(desc)}\n   ▫️ <code>{html.escape(example)}</code>")
+    nav = []
+    if page > 0:
+        nav.append(Btn("◀️ Prev", callback_data=f"rajg|cm|{sec}|{page - 1}"))
+    if page < pages - 1:
+        nav.append(Btn("Next ▶️", callback_data=f"rajg|cm|{sec}|{page + 1}"))
+    rows = [nav] if nav else []
+    rows.append([Btn("📚 Sections", callback_data="rajg|cl"), Btn("⬅️ Panel", callback_data="rajg|p|0")])
+    return "\n".join(lines), Markup(rows)
 
 
 async def _render_detail(client, cid, page):
@@ -752,6 +915,12 @@ async def raj_panel_cb(client, query):
 
     if act == "p":
         result = await _render(int(p[2]))
+
+    elif act == "cl":                                    # command guide: sections
+        result = _cmd_sections()
+
+    elif act == "cm":                                    # command guide: one section page
+        result = _cmd_page(int(p[2]), int(p[3]))
 
     elif act in ("t", "d"):                              # toggle
         cid, page = int(p[2]), int(p[3])
