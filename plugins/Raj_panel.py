@@ -34,6 +34,8 @@
 #       message before the bot answers.
 #   13. /promo : admin saves any number of text/link/photo posts; they are sent
 #       to a user right after the bot delivers a movie file.
+#   14. Stream/download link = premium only when PREMIUM_STREAM_MODE is set
+#       (hard check, so old buttons of free users stop working too).
 #
 #  Optional environment variables
 #    NEW_GROUP_DEFAULT = on | off   state of groups you never touched (on)
@@ -83,6 +85,10 @@ try:
     from info import IS_VERIFY
 except ImportError:  # pragma: no cover
     IS_VERIFY = False
+try:
+    from info import PREMIUM_STREAM_MODE
+except ImportError:  # pragma: no cover
+    PREMIUM_STREAM_MODE = False
 from utils import temp, get_settings, save_group_settings
 from database.users_chats_db import db
 
@@ -131,6 +137,7 @@ SETTING_KEYS = {
     "vf": ("is_verify", "Verify"),
     "fs": ("file_secure", "File Secure"),
     "rx": ("raj_react", "Reaction"),
+    "bt": ("button", "Button Mode"),
 }
 
 
@@ -1324,23 +1331,51 @@ _install_poster_patch()
 # Reaction on the user's movie message (big animated reaction, like a double tap)
 # --------------------------------------------------------------------------- #
 REACT_ON = os.environ.get("RAJ_REACT", "1").strip() not in ("0", "false", "False", "no")
-REACT_EMOJIS = [e.strip() for e in os.environ.get("RAJ_REACT_EMOJIS", "👍,❤️,🔥,🎉").split(",") if e.strip()]
+REACT_EMOJIS = [e.strip() for e in os.environ.get("RAJ_REACT_EMOJIS", "👍,🔥,🎉,😍,🤩,⚡️,🏆,👏").split(",") if e.strip()]
 _reacted = set()
+_react_warned = False
 
 
 async def _react(message):
-    try:
-        await message.react(emoji=random.choice(REACT_EMOJIS), big=True)
-    except Exception as e:  # reactions off in group / old library: ignore
-        logger.debug(f"Raj panel: react failed: {e}")
+    """Big animated reaction (the double-tap style one). Tries a few emojis, logs once if all fail."""
+    global _react_warned
+    last = None
+    for emoji in random.sample(REACT_EMOJIS, min(3, len(REACT_EMOJIS))) + ["👍"]:
+        try:
+            await message.react(emoji=emoji, big=True)
+            return True
+        except FloodWait as e:
+            await asyncio.sleep(min(e.value, 5))
+        except Exception as e:
+            last = e
+    if not _react_warned:
+        _react_warned = True
+        logger.warning(f"Raj panel: reaction failed ({last}). Check: reactions enabled in the group, bot not restricted.")
+    return False
+
+
+def _find_pmfilter():
+    for name, mod in list(sys.modules.items()):
+        if mod is not None and (name == "pmfilter" or name.endswith(".pmfilter")) and hasattr(mod, "auto_filter"):
+            return mod
+    return None
 
 
 def _install_react_patch():
     if not REACT_ON or not REACT_EMOJIS:
         return
-    mod = sys.modules.get("plugins.pmfilter")
+    try:
+        import info as _info
+        if getattr(_info, "EMOJI_MODE", False):
+            return          # the bot's own EMOJI_MODE already reacts, do not double up
+    except Exception:
+        pass
+    mod = _find_pmfilter()
     orig = getattr(mod, "auto_filter", None) if mod else None
-    if orig is None or getattr(orig, "_raj_react", False):
+    if orig is None:
+        logger.warning("Raj panel: pmfilter module not found, reaction patch not installed")
+        return
+    if getattr(orig, "_raj_react", False):
         return
 
     async def auto_filter(client, msg, spoll=False, *a, **kw):
@@ -1348,17 +1383,22 @@ def _install_react_patch():
             if not spoll and getattr(msg, "text", None):
                 t = msg.text
                 key = (msg.chat.id, msg.id)
-                if key not in _reacted and (await get_settings(msg.chat.id)).get("raj_react", True) and not t.startswith(("/", ",", "!", ".")) and 2 < len(t) < 100:
+                chat = getattr(msg.chat, "type", None)
+                is_group = chat is not None and "group" in str(chat).lower()
+                if (is_group and key not in _reacted and not t.startswith(("/", ",", "!", "."))
+                        and 2 < len(t) < 100
+                        and (await get_settings(msg.chat.id)).get("raj_react", True)):
                     if len(_reacted) > 2000:
                         _reacted.clear()
                     _reacted.add(key)
-                    asyncio.create_task(_react(msg))
-        except Exception:
-            pass
+                    await _react(msg)
+        except Exception as e:
+            logger.debug(f"Raj panel: react hook error: {e}")
         return await orig(client, msg, spoll, *a, **kw)
 
     auto_filter._raj_react = True
     mod.auto_filter = auto_filter
+    logger.info("Raj panel: reaction patch installed")
 
 
 # --------------------------------------------------------------------------- #
@@ -1562,3 +1602,25 @@ async def _green_flash(client, query):
             await query.message.edit_reply_markup(Markup(rows))
     except Exception as e:
         logger.debug(f"Raj panel: green flash failed: {e}")
+
+
+# --------------------------------------------------------------------------- #
+# stream / download link only for premium users (when PREMIUM_STREAM_MODE is on)
+# --------------------------------------------------------------------------- #
+@Client.on_callback_query(filters.regex(r"^generate_stream_link"), group=-2)
+async def premium_stream_gate(client, query):
+    if not PREMIUM_STREAM_MODE:
+        return
+    uid = query.from_user.id
+    if uid in ADMINS:
+        return
+    try:
+        if await db.has_premium_access(uid):
+            return
+    except Exception as e:
+        logger.warning(f"Raj panel: premium check failed: {e}")
+    try:
+        await query.answer("🔒 Stream / Download sirf Premium users ke liye hai.\nPremium lene ke liye /plan dabao.", show_alert=True)
+    except Exception:
+        pass
+    raise StopPropagation
