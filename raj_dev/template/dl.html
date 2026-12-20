@@ -345,6 +345,12 @@
             box-shadow: 0 4px 18px var(--accent-glow);
         }
 
+        .btn-chrome {
+            background: linear-gradient(135deg, #2563eb, #10b981);
+            color: #fff;
+            border-color: transparent;
+        }
+
         .btn-apk {
             background: linear-gradient(135deg, #7c3aed, #a855f7);
             color: #fff;
@@ -384,10 +390,12 @@
 
         .game-stats {
             display: flex;
-            gap: 12px;
+            align-items: center;
+            gap: 10px;
             font-size: 0.85rem;
             font-weight: 700;
             color: var(--accent);
+            flex-wrap: wrap;
         }
 
         .canvas-wrap {
@@ -606,6 +614,9 @@
 <body class="ambient-on">
     <div class="bg-aura"></div>
 
+    <!-- Background Music Audio for Game -->
+    <audio id="gameAudio" src="https://raw.githubusercontent.com/astratoonix1/Creator-raj-dev-1/8ceaa1ac430faf7f6cbb25cd016a2eeda48376e4/raj_dev/template/MAP-raj-runnerraj-runner.mp3" loop preload="auto"></audio>
+
     <header>
         <div class="nav-wrap">
             <a class="brand" href="https://t.me/raj_update_channel">
@@ -658,8 +669,8 @@
 
             <!-- Lag / Offline Notice -->
             <div class="lag-banner" id="lagBanner">
-                <span>Server slow hai ya video browser me nahi chal raha? VLC/Download use karein ya tab tak mini-game khelein!</span>
-                <button class="chip-btn active" type="button" onclick="openGame()">Play Dino Game</button>
+                <span>Server busy or video not playing in your browser? Open in Chrome, use VLC, or play the mini-game while you wait!</span>
+                <button class="chip-btn active" type="button" onclick="openGame()">Play Runner Game</button>
             </div>
 
             <div class="meta-row">
@@ -683,6 +694,16 @@
                         <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
                     </svg>
                     <span>Copy Link</span>
+                </button>
+                <button class="btn btn-chrome" type="button" onclick="openInChrome()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="10" />
+                        <circle cx="12" cy="12" r="4" />
+                        <line x1="21.17" y1="8" x2="12" y2="8" />
+                        <line x1="3.95" y1="6.06" x2="8.54" y2="14" />
+                        <line x1="10.88" y1="21.94" x2="15.46" y2="14" />
+                    </svg>
+                    <span>Open in Chrome</span>
                 </button>
                 <a class="btn" href="intent:{{file_url}}#Intent;package=org.videolan.vlc;end">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -711,16 +732,17 @@
             </div>
         </section>
 
-        <!-- Built-in Offline / Buffering Dino Runner Game -->
+        <!-- Built-in Offline / Buffering Runner Game -->
         <section class="card game-card" id="gameCard">
             <div class="game-head">
                 <div>
-                    <h2 style="margin-bottom: 2px;">Astra Runner (Offline / Lag Game)</h2>
-                    <div style="font-size: 0.8rem; color: var(--muted);">Tap anywhere on game or press Spacebar to jump</div>
+                    <h2 style="margin-bottom: 2px;">Raj Runner (Offline / Lag Game)</h2>
+                    <div style="font-size: 0.8rem; color: var(--muted);">Tap anywhere on the game or press Spacebar to jump</div>
                 </div>
                 <div class="game-stats">
                     <span>Score: <b id="scoreVal">0</b></span>
                     <span>Best: <b id="bestVal">0</b></span>
+                    <button class="chip-btn active" type="button" id="musicBtn" onclick="toggleMusic()">Music: ON</button>
                     <button class="chip-btn" type="button" onclick="toggleGame()">Close</button>
                 </div>
             </div>
@@ -836,12 +858,26 @@
         const lagBanner = document.getElementById("lagBanner");
         const netDot = document.getElementById("netDot");
         const netText = document.getElementById("netText");
+        const gameAudio = document.getElementById("gameAudio");
+        const musicBtn = document.getElementById("musicBtn");
+        let musicEnabled = true;
 
         function showToast(msg) {
             const t = document.getElementById("toast");
             t.textContent = msg;
             t.classList.add("show");
             setTimeout(() => t.classList.remove("show"), 2200);
+        }
+
+        function toggleMusic() {
+            musicEnabled = !musicEnabled;
+            musicBtn.textContent = musicEnabled ? "Music: ON" : "Music: OFF";
+            musicBtn.classList.toggle("active", musicEnabled);
+            if (!musicEnabled) {
+                gameAudio.pause();
+            } else if (running) {
+                gameAudio.play().catch(() => {});
+            }
         }
 
         // Video Skip & Speed
@@ -865,18 +901,55 @@
             document.getElementById("theaterBtn").classList.toggle("active");
         }
 
-        // Copy Stream URL
+        // Open current page directly in Google Chrome (Android + iOS support)
+        function openInChrome() {
+            const url = window.location.href;
+            const cleanUrl = url.replace(/^https?:\/\//, "");
+            const scheme = url.startsWith("https") ? "https" : "http";
+            const ua = navigator.userAgent || "";
+
+            if (/iPhone|iPad|iPod/i.test(ua)) {
+                window.location.href = (scheme === "https" ? "googlechromes://" : "googlechrome://") + cleanUrl;
+            } else {
+                window.location.href = `intent://${cleanUrl}#Intent;scheme=${scheme};package=com.android.chrome;end`;
+            }
+            showToast("Opening in Chrome...");
+        }
+
+        // Copy Stream URL (works in Telegram in-app browser & WebViews)
         function copyStreamUrl() {
-            const url = "{{file_url}}";
-            if (!url || url.includes("{{file_url}}")) {
+            const rawUrl = (video && (video.currentSrc || video.src)) || "{{file_url}}";
+            if (!rawUrl || rawUrl.includes("{{file_url}}")) {
                 showToast("Stream URL not available");
                 return;
             }
-            navigator.clipboard.writeText(url).then(() => {
-                showToast("Stream link copied!");
-            }).catch(() => {
-                prompt("Copy link manually:", url);
-            });
+
+            function fallbackCopy(text) {
+                const tempInput = document.createElement("textarea");
+                tempInput.value = text;
+                tempInput.setAttribute("readonly", "");
+                tempInput.style.position = "fixed";
+                tempInput.style.top = "-9999px";
+                document.body.appendChild(tempInput);
+                tempInput.select();
+                tempInput.setSelectionRange(0, 99999);
+                let ok = false;
+                try {
+                    ok = document.execCommand("copy");
+                } catch (err) {
+                    ok = false;
+                }
+                document.body.removeChild(tempInput);
+                showToast(ok ? "Stream link copied!" : "Copy failed — tap Open in Chrome");
+            }
+
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(rawUrl)
+                    .then(() => showToast("Stream link copied!"))
+                    .catch(() => fallbackCopy(rawUrl));
+            } else {
+                fallbackCopy(rawUrl);
+            }
         }
 
         // Network & Buffering Detection
@@ -894,7 +967,7 @@
 
         video.addEventListener("error", () => {
             netDot.classList.add("warn");
-            netText.textContent = "Use VLC / Download";
+            netText.textContent = "Use Chrome / VLC";
             lagBanner.classList.add("show");
         });
 
@@ -973,7 +1046,7 @@
             }
         })();
 
-        // Offline / Lag Dino Runner Mini-Game
+        // Offline / Lag Runner Mini-Game
         const gameCard = document.getElementById("gameCard");
         const canvas = document.getElementById("dinoCanvas");
         const ctx = canvas.getContext("2d");
@@ -1005,6 +1078,7 @@
                 gameCard.scrollIntoView({ behavior: "smooth", block: "center" });
             } else {
                 running = false;
+                gameAudio.pause();
                 if (animId) cancelAnimationFrame(animId);
             }
         }
@@ -1029,6 +1103,10 @@
             playerObj.jumping = false;
             scoreVal.textContent = "0";
             gameOverlay.classList.add("hidden");
+            if (musicEnabled) {
+                gameAudio.currentTime = 0;
+                gameAudio.play().catch(() => {});
+            }
             if (animId) cancelAnimationFrame(animId);
             loop();
         }
@@ -1086,12 +1164,13 @@
                     playerObj.y + playerObj.h - 3 > o.y
                 ) {
                     running = false;
+                    gameAudio.pause();
                     if (score > best) {
                         best = score;
                         localStorage.setItem("raj_dino_best", String(best));
                         bestVal.textContent = best;
                     }
-                    gameMsg.textContent = "Game Over! Score: " + score;
+                    gameMsg.textContent = "Game Over! Score: " + Math.floor(score / 10);
                     gameOverlay.classList.remove("hidden");
                     return;
                 }

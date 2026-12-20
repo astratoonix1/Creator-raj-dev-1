@@ -345,6 +345,12 @@
             box-shadow: 0 4px 18px var(--accent-glow);
         }
 
+        .btn-chrome {
+            background: linear-gradient(135deg, #2563eb, #10b981);
+            color: #fff;
+            border-color: transparent;
+        }
+
         .btn-apk {
             background: linear-gradient(135deg, #7c3aed, #a855f7);
             color: #fff;
@@ -357,7 +363,7 @@
             border-color: transparent;
         }
 
-        /* Offline / Buffering Raj Runner Game Card */
+        /* Offline / Buffering Dino Mini-Game Card */
         .game-card {
             display: none;
             border-color: var(--accent);
@@ -384,10 +390,12 @@
 
         .game-stats {
             display: flex;
-            gap: 12px;
+            align-items: center;
+            gap: 10px;
             font-size: 0.85rem;
             font-weight: 700;
             color: var(--accent);
+            flex-wrap: wrap;
         }
 
         .canvas-wrap {
@@ -397,19 +405,29 @@
             border: 1px solid var(--border);
             background: #050811;
             touch-action: manipulation;
+            cursor: pointer;
         }
 
-        #gameBox {
-            max-width: 560px;
-            margin: 0 auto;
-        }
-
-        #gameFrame {
+        #dinoCanvas {
             width: 100%;
-            aspect-ratio: 2 / 1;
-            border: 0;
+            height: 190px;
             display: block;
-            background: #8f6d43;
+        }
+
+        .game-overlay {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: rgba(5, 8, 17, 0.68);
+            text-align: center;
+            padding: 12px;
+        }
+
+        .game-overlay.hidden {
+            display: none;
         }
 
         /* Info & Channels Grid */
@@ -590,420 +608,14 @@
             opacity: 1;
             transform: translateX(-50%) translateY(0);
         }
-
-        /* =====================================================
-           PREMIUM NEON REDESIGN (overrides)
-           ===================================================== */
-        @property --ang {
-            syntax: '<angle>';
-            inherits: false;
-            initial-value: 0deg;
-        }
-
-        :root {
-            --accent2: #a855f7;
-            --accent3: #f43f5e;
-        }
-
-        html { scroll-behavior: smooth; }
-
-        body {
-            background:
-                radial-gradient(1200px 700px at 50% -10%, rgba(99, 102, 241, 0.14), transparent 60%),
-                var(--bg);
-        }
-
-        /* Animated neon grid floor */
-        .bg-grid {
-            position: fixed;
-            inset: 0;
-            z-index: -2;
-            pointer-events: none;
-            background-image:
-                linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-                linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
-            background-size: 46px 46px;
-            -webkit-mask-image: radial-gradient(ellipse at 50% 30%, #000 20%, transparent 75%);
-            mask-image: radial-gradient(ellipse at 50% 30%, #000 20%, transparent 75%);
-            animation: gridMove 18s linear infinite;
-        }
-
-        @keyframes gridMove {
-            from { background-position: 0 0, 0 0; }
-            to { background-position: 0 46px, 46px 0; }
-        }
-
-        /* Floating glow orbs */
-        .orb {
-            position: fixed;
-            z-index: -1;
-            pointer-events: none;
-            border-radius: 50%;
-            filter: blur(70px);
-            opacity: 0.5;
-        }
-        .orb.o1 { width: 340px; height: 340px; top: -90px; left: -90px; background: var(--accent); animation: float1 14s ease-in-out infinite; }
-        .orb.o2 { width: 300px; height: 300px; bottom: 5%; right: -80px; background: var(--accent2); animation: float2 17s ease-in-out infinite; }
-        .orb.o3 { width: 240px; height: 240px; top: 45%; left: 55%; background: var(--accent3); opacity: 0.22; animation: float1 21s ease-in-out infinite reverse; }
-
-        @keyframes float1 {
-            0%, 100% { transform: translate(0, 0) scale(1); }
-            50% { transform: translate(60px, 70px) scale(1.15); }
-        }
-        @keyframes float2 {
-            0%, 100% { transform: translate(0, 0) scale(1); }
-            50% { transform: translate(-70px, -60px) scale(1.12); }
-        }
-
-        /* Header */
-        header {
-            background: rgba(6, 8, 16, 0.72);
-            border-bottom: 1px solid transparent;
-            position: sticky;
-        }
-        header::after {
-            content: "";
-            position: absolute;
-            left: 0; right: 0; bottom: -1px;
-            height: 2px;
-            background: linear-gradient(90deg, transparent, var(--accent), var(--accent2), var(--accent3), transparent);
-            background-size: 200% 100%;
-            animation: slideLine 5s linear infinite;
-            box-shadow: 0 0 14px var(--accent-glow);
-        }
-        @keyframes slideLine {
-            from { background-position: 0% 0; }
-            to { background-position: 200% 0; }
-        }
-
-        .brand span:last-child {
-            background: linear-gradient(90deg, #fff, var(--accent), var(--accent2), #fff);
-            background-size: 250% 100%;
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
-            animation: textShine 6s linear infinite;
-            font-weight: 900;
-            letter-spacing: 0.6px;
-        }
-        @keyframes textShine {
-            from { background-position: 0% 0; }
-            to { background-position: 250% 0; }
-        }
-
-        .brand-logo {
-            background: linear-gradient(135deg, var(--accent), var(--accent2) 60%, var(--accent3));
-            animation: logoPulse 2.6s ease-in-out infinite;
-        }
-        @keyframes logoPulse {
-            0%, 100% { box-shadow: 0 0 14px var(--accent-glow), 0 0 0 0 var(--accent-glow); }
-            50% { box-shadow: 0 0 26px var(--accent-glow), 0 0 0 7px transparent; }
-        }
-
-        .icon-btn {
-            background: linear-gradient(135deg, rgba(255,255,255,0.07), rgba(255,255,255,0.02));
-            backdrop-filter: blur(8px);
-        }
-        .icon-btn:hover {
-            transform: translateY(-1px);
-            background: linear-gradient(135deg, var(--accent), var(--accent2));
-            color: #05060d;
-            border-color: transparent;
-            box-shadow: 0 6px 22px var(--accent-glow);
-        }
-
-        /* Cards with rotating neon border */
-        .card {
-            position: relative;
-            background: linear-gradient(160deg, rgba(20, 28, 48, 0.82), rgba(10, 14, 28, 0.78));
-            border: 1px solid rgba(255, 255, 255, 0.07);
-            box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-            animation: riseIn 0.7s cubic-bezier(.2,.8,.2,1) both;
-        }
-        .card::before {
-            content: "";
-            position: absolute;
-            inset: -1px;
-            border-radius: inherit;
-            padding: 1.5px;
-            background: conic-gradient(from var(--ang), transparent 0deg, transparent 230deg, var(--accent) 285deg, var(--accent2) 325deg, var(--accent3) 350deg, transparent 360deg);
-            -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-            -webkit-mask-composite: xor;
-            mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-            mask-composite: exclude;
-            animation: spinBorder 6s linear infinite;
-            pointer-events: none;
-        }
-        @keyframes spinBorder { to { --ang: 360deg; } }
-
-        @keyframes riseIn {
-            from { opacity: 0; transform: translateY(22px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-        .container > section:nth-child(2) .card,
-        .grid-2 .card:nth-child(1) { animation-delay: 0.12s; }
-        .grid-2 .card:nth-child(2) { animation-delay: 0.22s; }
-
-        /* Player */
-        .player-shell {
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-radius: 16px;
-            box-shadow: 0 0 0 1px rgba(0,0,0,0.6), 0 10px 40px rgba(0, 0, 0, 0.6);
-        }
-        body.ambient-on .player-shell {
-            box-shadow: 0 0 0 1px rgba(0,0,0,0.6), 0 0 46px var(--accent-glow), 0 0 90px rgba(168, 85, 247, 0.18);
-        }
-
-        .quick-controls {
-            background: linear-gradient(135deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015));
-            border: 1px solid rgba(255, 255, 255, 0.08);
-        }
-
-        .chip-btn {
-            background: rgba(255, 255, 255, 0.05);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-        }
-        .chip-btn:hover,
-        .chip-btn.active {
-            background: linear-gradient(135deg, var(--accent), var(--accent2));
-            color: #05060d;
-            box-shadow: 0 4px 16px var(--accent-glow);
-        }
-
-        .status-pill { border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.08); color: #a7f3d0; }
-        .dot { animation: dotPulse 1.6s ease-in-out infinite; }
-        @keyframes dotPulse {
-            0%, 100% { transform: scale(1); opacity: 1; }
-            50% { transform: scale(1.5); opacity: 0.6; }
-        }
-
-        /* Now streaming block */
-        .meta-label {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            padding: 4px 12px;
-            border-radius: 999px;
-            background: rgba(244, 63, 94, 0.12);
-            border: 1px solid rgba(244, 63, 94, 0.4);
-            color: #fda4af;
-            letter-spacing: 1.4px;
-        }
-        .meta-label::before {
-            content: "";
-            width: 8px; height: 8px;
-            border-radius: 50%;
-            background: var(--accent3);
-            box-shadow: 0 0 10px var(--accent3);
-            animation: dotPulse 1.2s ease-in-out infinite;
-        }
-        .file-name {
-            font-size: 1.2rem;
-            font-weight: 800;
-            background: linear-gradient(90deg, #ffffff 0%, var(--accent) 55%, var(--accent2) 100%);
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-
-        /* Action buttons */
-        .btn {
-            position: relative;
-            overflow: hidden;
-            background: linear-gradient(135deg, rgba(255,255,255,0.08), rgba(255,255,255,0.02));
-            border: 1px solid rgba(255, 255, 255, 0.11);
-        }
-        .btn::after {
-            content: "";
-            position: absolute;
-            top: 0; left: -80%;
-            width: 50%; height: 100%;
-            background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.28), transparent);
-            transform: skewX(-20deg);
-            transition: left 0.6s ease;
-            pointer-events: none;
-        }
-        .btn:hover::after { left: 130%; }
-        .btn:hover {
-            transform: translateY(-2px);
-            border-color: var(--accent);
-            box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35), 0 0 18px var(--accent-glow);
-        }
-        .btn-accent {
-            background: linear-gradient(135deg, var(--accent), var(--accent2));
-            color: #04060d;
-            box-shadow: 0 6px 24px var(--accent-glow);
-        }
-        .btn-apk {
-            background: linear-gradient(135deg, #7c3aed, #d946ef 60%, #f43f5e);
-            box-shadow: 0 6px 24px rgba(217, 70, 239, 0.35);
-        }
-        .btn-ai {
-            background: linear-gradient(135deg, #f59e0b, #fde047);
-            box-shadow: 0 6px 24px rgba(245, 158, 11, 0.35);
-        }
-
-        .lag-banner {
-            background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(244, 63, 94, 0.1));
-            border-color: rgba(245, 158, 11, 0.5);
-        }
-
-        /* Game card */
-        .game-card { border-color: transparent; }
-        #gameBox {
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            box-shadow: 0 0 30px var(--accent-glow);
-            border-radius: 14px;
-        }
-
-        /* Section headings */
-        h2 {
-            font-size: 1.08rem;
-            font-weight: 800;
-            letter-spacing: 0.3px;
-        }
-        h2::before {
-            content: "";
-            width: 5px;
-            height: 20px;
-            border-radius: 3px;
-            background: linear-gradient(180deg, var(--accent), var(--accent2));
-            box-shadow: 0 0 12px var(--accent-glow);
-        }
-
-        /* Link items */
-        .link-item {
-            position: relative;
-            background: linear-gradient(135deg, rgba(255,255,255,0.06), rgba(255,255,255,0.015));
-            border: 1px solid rgba(255, 255, 255, 0.09);
-        }
-        .link-item span:last-child {
-            color: var(--accent);
-            font-weight: 800;
-            transition: transform 0.2s ease;
-        }
-        .link-item:hover {
-            transform: translateX(4px);
-            border-color: var(--accent);
-            box-shadow: 0 6px 22px rgba(0, 0, 0, 0.3), 0 0 16px var(--accent-glow);
-            background: linear-gradient(135deg, rgba(255,255,255,0.1), rgba(255,255,255,0.03));
-        }
-        .link-item:hover span:last-child { transform: translateX(5px); }
-
-        /* Drawer */
-        .customizer-drawer {
-            background: linear-gradient(180deg, #0f1730, #080b18);
-            border-left: 1px solid rgba(255, 255, 255, 0.1);
-            box-shadow: -20px 0 60px rgba(0, 0, 0, 0.6);
-        }
-        .swatch { box-shadow: 0 0 12px rgba(255, 255, 255, 0.15); }
-
-        /* Footer */
-        footer {
-            position: relative;
-            padding-top: 26px;
-        }
-        footer::before {
-            content: "";
-            position: absolute;
-            top: 0; left: 18px; right: 18px;
-            height: 1px;
-            background: linear-gradient(90deg, transparent, var(--accent), var(--accent2), transparent);
-        }
-        .footer-links a {
-            padding: 5px 12px;
-            border-radius: 999px;
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            background: rgba(255, 255, 255, 0.03);
-            transition: all 0.2s ease;
-        }
-        .footer-links a:hover {
-            color: #05060d;
-            background: linear-gradient(135deg, var(--accent), var(--accent2));
-            border-color: transparent;
-            box-shadow: 0 4px 16px var(--accent-glow);
-        }
-
-        .toast {
-            background: linear-gradient(135deg, #0f172a, #1e1b4b);
-            box-shadow: 0 0 24px var(--accent-glow);
-        }
-
-        /* Scrollbar */
-        ::-webkit-scrollbar { width: 9px; }
-        ::-webkit-scrollbar-track { background: #070a12; }
-        ::-webkit-scrollbar-thumb {
-            background: linear-gradient(180deg, var(--accent), var(--accent2));
-            border-radius: 6px;
-        }
-
-        ::selection { background: var(--accent); color: #04060d; }
-
-        @media (max-width: 520px) {
-            .card { padding: 14px; }
-            .orb { filter: blur(55px); opacity: 0.38; }
-        }
-
-        @media (prefers-reduced-motion: reduce) {
-            *, *::before, *::after { animation: none !important; transition: none !important; }
-        }
-
-        /* =====================================================
-           PERFORMANCE LITE OVERRIDES (smooth first render)
-           ===================================================== */
-        .bg-grid { animation: none !important; }
-
-        .orb {
-            filter: none !important;
-            opacity: 0.5;
-            will-change: transform;
-        }
-        .orb.o1 { background: radial-gradient(circle, var(--accent) 0%, transparent 68%); }
-        .orb.o2 { background: radial-gradient(circle, var(--accent2) 0%, transparent 68%); }
-        .orb.o3 { background: radial-gradient(circle, var(--accent3) 0%, transparent 68%); }
-
-        .card,
-        header,
-        .icon-btn {
-            backdrop-filter: none !important;
-            -webkit-backdrop-filter: none !important;
-        }
-        header { background: rgba(6, 8, 16, 0.94); }
-
-        /* Static gradient border instead of per-frame rotating border */
-        .card::before {
-            animation: none !important;
-            background: linear-gradient(135deg, var(--accent), transparent 35%, transparent 65%, var(--accent2));
-            opacity: 0.55;
-        }
-
-        header::after,
-        .brand span:last-child,
-        .brand-logo { animation: none !important; }
-        .brand span:last-child { background-size: 100% 100%; }
-        .brand-logo { box-shadow: 0 0 16px var(--accent-glow); }
-
-        .card { animation-duration: 0.45s; }
-
-        /* Green click effect for bottom links & channels */
-        .link-item:active, .link-item.clicked,
-        .footer-links a:active, .footer-links a.clicked {
-            background: linear-gradient(135deg, #22c55e, #16a34a) !important;
-            border-color: #4ade80 !important;
-            color: #04130a !important;
-            box-shadow: 0 0 22px rgba(34, 197, 94, 0.6) !important;
-            transform: scale(0.98);
-        }
-        .link-item:active span:last-child, .link-item.clicked span:last-child { color: #04130a !important; }
     </style>
 </head>
 
 <body class="ambient-on">
     <div class="bg-aura"></div>
-    <div class="bg-grid"></div>
-    <div class="orb o1"></div>
-    <div class="orb o2"></div>
-    <div class="orb o3"></div>
+
+    <!-- Background Music Audio for Game -->
+    <audio id="gameAudio" src="https://raw.githubusercontent.com/astratoonix1/Creator-raj-dev-1/8ceaa1ac430faf7f6cbb25cd016a2eeda48376e4/raj_dev/template/MAP-raj-runnerraj-runner.mp3" loop preload="auto"></audio>
 
     <header>
         <div class="nav-wrap">
@@ -1057,8 +669,8 @@
 
             <!-- Lag / Offline Notice -->
             <div class="lag-banner" id="lagBanner">
-                <span>Server slow hai ya video browser me nahi chal raha? VLC/Download use karein ya tab tak mini-game khelein!</span>
-                <button class="chip-btn active" type="button" onclick="openGame()">Play Raj Runner</button>
+                <span>Server busy or video not playing in your browser? Open in Chrome, use VLC, or play the mini-game while you wait!</span>
+                <button class="chip-btn active" type="button" onclick="openGame()">Play Runner Game</button>
             </div>
 
             <div class="meta-row">
@@ -1082,6 +694,16 @@
                         <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
                     </svg>
                     <span>Copy Link</span>
+                </button>
+                <button class="btn btn-chrome" type="button" onclick="openInChrome()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="10" />
+                        <circle cx="12" cy="12" r="4" />
+                        <line x1="21.17" y1="8" x2="12" y2="8" />
+                        <line x1="3.95" y1="6.06" x2="8.54" y2="14" />
+                        <line x1="10.88" y1="21.94" x2="15.46" y2="14" />
+                    </svg>
+                    <span>Open in Chrome</span>
                 </button>
                 <a class="btn" href="intent:{{file_url}}#Intent;package=org.videolan.vlc;end">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1110,20 +732,26 @@
             </div>
         </section>
 
-        <!-- Raj Runner Game (embedded exactly as original) -->
+        <!-- Built-in Offline / Buffering Runner Game -->
         <section class="card game-card" id="gameCard">
             <div class="game-head">
                 <div>
-                    <h2 style="margin-bottom: 2px;">Raj Runner</h2>
-                    <div style="font-size: 0.8rem; color: var(--muted);">Tap anywhere on game or press Space / Arrow Up to jump</div>
+                    <h2 style="margin-bottom: 2px;">Raj Runner (Offline / Lag Game)</h2>
+                    <div style="font-size: 0.8rem; color: var(--muted);">Tap anywhere on the game or press Spacebar to jump</div>
                 </div>
                 <div class="game-stats">
-                    <button class="chip-btn" type="button" id="musicBtn" onclick="toggleMusic()" style="display:none;">🔊 Music</button>
+                    <span>Score: <b id="scoreVal">0</b></span>
+                    <span>Best: <b id="bestVal">0</b></span>
+                    <button class="chip-btn active" type="button" id="musicBtn" onclick="toggleMusic()">Music: ON</button>
                     <button class="chip-btn" type="button" onclick="toggleGame()">Close</button>
                 </div>
             </div>
             <div class="canvas-wrap" id="gameBox">
-                <iframe id="gameFrame" title="Raj Runner" allow="autoplay" scrolling="no"></iframe>
+                <canvas id="dinoCanvas" width="760" height="190"></canvas>
+                <div class="game-overlay" id="gameOverlay">
+                    <div style="font-weight: 800; font-size: 1.05rem; margin-bottom: 6px;" id="gameMsg">Ready to Run?</div>
+                    <button class="btn btn-accent" type="button" onclick="startGame(event)" style="padding: 9px 18px;">Start / Jump</button>
+                </div>
             </div>
         </section>
 
@@ -1136,7 +764,7 @@
                         <span>Telegram Update Channel</span>
                         <span>→</span>
                     </a>
-                    <a class="link-item" href="https://t.me/+u4cmm3JmIrFlNzZl">
+                    <a class="link-item" href="https://t.me/raj_support_group">
                         <span>Movie Request Group</span>
                         <span>→</span>
                     </a>
@@ -1230,12 +858,26 @@
         const lagBanner = document.getElementById("lagBanner");
         const netDot = document.getElementById("netDot");
         const netText = document.getElementById("netText");
+        const gameAudio = document.getElementById("gameAudio");
+        const musicBtn = document.getElementById("musicBtn");
+        let musicEnabled = true;
 
         function showToast(msg) {
             const t = document.getElementById("toast");
             t.textContent = msg;
             t.classList.add("show");
             setTimeout(() => t.classList.remove("show"), 2200);
+        }
+
+        function toggleMusic() {
+            musicEnabled = !musicEnabled;
+            musicBtn.textContent = musicEnabled ? "Music: ON" : "Music: OFF";
+            musicBtn.classList.toggle("active", musicEnabled);
+            if (!musicEnabled) {
+                gameAudio.pause();
+            } else if (running) {
+                gameAudio.play().catch(() => {});
+            }
         }
 
         // Video Skip & Speed
@@ -1259,18 +901,55 @@
             document.getElementById("theaterBtn").classList.toggle("active");
         }
 
-        // Copy Stream URL
+        // Open current page directly in Google Chrome (Android + iOS support)
+        function openInChrome() {
+            const url = window.location.href;
+            const cleanUrl = url.replace(/^https?:\/\//, "");
+            const scheme = url.startsWith("https") ? "https" : "http";
+            const ua = navigator.userAgent || "";
+
+            if (/iPhone|iPad|iPod/i.test(ua)) {
+                window.location.href = (scheme === "https" ? "googlechromes://" : "googlechrome://") + cleanUrl;
+            } else {
+                window.location.href = `intent://${cleanUrl}#Intent;scheme=${scheme};package=com.android.chrome;end`;
+            }
+            showToast("Opening in Chrome...");
+        }
+
+        // Copy Stream URL (works in Telegram in-app browser & WebViews)
         function copyStreamUrl() {
-            const url = "{{file_url}}";
-            if (!url || url.includes("{{file_url}}")) {
+            const rawUrl = (video && (video.currentSrc || video.src)) || "{{file_url}}";
+            if (!rawUrl || rawUrl.includes("{{file_url}}")) {
                 showToast("Stream URL not available");
                 return;
             }
-            navigator.clipboard.writeText(url).then(() => {
-                showToast("Stream link copied!");
-            }).catch(() => {
-                prompt("Copy link manually:", url);
-            });
+
+            function fallbackCopy(text) {
+                const tempInput = document.createElement("textarea");
+                tempInput.value = text;
+                tempInput.setAttribute("readonly", "");
+                tempInput.style.position = "fixed";
+                tempInput.style.top = "-9999px";
+                document.body.appendChild(tempInput);
+                tempInput.select();
+                tempInput.setSelectionRange(0, 99999);
+                let ok = false;
+                try {
+                    ok = document.execCommand("copy");
+                } catch (err) {
+                    ok = false;
+                }
+                document.body.removeChild(tempInput);
+                showToast(ok ? "Stream link copied!" : "Copy failed — tap Open in Chrome");
+            }
+
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(rawUrl)
+                    .then(() => showToast("Stream link copied!"))
+                    .catch(() => fallbackCopy(rawUrl));
+            } else {
+                fallbackCopy(rawUrl);
+            }
         }
 
         // Network & Buffering Detection
@@ -1288,7 +967,7 @@
 
         video.addEventListener("error", () => {
             netDot.classList.add("warn");
-            netText.textContent = "Use VLC / Download";
+            netText.textContent = "Use Chrome / VLC";
             lagBanner.classList.add("show");
         });
 
@@ -1367,99 +1046,157 @@
             }
         })();
 
-        // Raj Runner Game (original file embedded 1:1 in an isolated frame)
-        const RAJ_RUNNER_HTML = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\">\n<title>Raj Runner<\/title>\n<style>\n  * {\n    box-sizing: border-box;\n    margin: 0;\n    padding: 0;\n    user-select: none;\n    -webkit-user-select: none;\n    -webkit-touch-callout: none;\n    -webkit-tap-highlight-color: transparent;\n  }\n  html, body {\n    width: 100%;\n    height: 100%;\n    overflow: hidden;\n    background: #8f6d43;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n    touch-action: manipulation;\n  }\n  #wrap {\n    width: 100vw;\n    height: 100vh;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n    background: #8f6d43;\n  }\n  canvas {\n    display: block;\n    width: 100%;\n    height: auto;\n    max-width: 100vw;\n    max-height: 100vh;\n    aspect-ratio: 2 / 1;\n    image-rendering: pixelated;\n    image-rendering: crisp-edges;\n    cursor: pointer;\n    box-shadow: 0 12px 38px rgba(0, 0, 0, 0.35);\n  }\n<\/style>\n<\/head>\n<body>\n<div id=\"wrap\">\n  <canvas id=\"game\" width=\"640\" height=\"320\"><\/canvas>\n<\/div>\n\n<script>\n(function () {\n  'use strict';\n\n  const canvas = document.getElementById('game');\n  const ctx = canvas.getContext('2d');\n  ctx.imageSmoothingEnabled = false;\n\n  const W = 640;\n  const H = 320;\n  const GROUND_Y = 264;\n  const PLAYER_X = 96;\n\n  // --- Safe LocalStorage ---\n  function getSavedHigh() {\n    try {\n      const v = parseInt(localStorage.getItem('raj_runner_hi') || '0', 10);\n      return isNaN(v) ? 0 : v;\n    } catch (e) {\n      return 0;\n    }\n  }\n  function saveHigh(val) {\n    try {\n      localStorage.setItem('raj_runner_hi', String(Math.floor(val)));\n    } catch (e) {}\n  }\n\n  // --- 8-Bit Web Audio (100% Offline, Safe) ---\n  let audioCtx = null;\n  function ensureAudio() {\n    try {\n      if (!audioCtx) {\n        const AC = window.AudioContext || window.webkitAudioContext;\n        if (AC) audioCtx = new AC();\n      }\n      if (audioCtx && audioCtx.state === 'suspended') {\n        audioCtx.resume().catch(function () {});\n      }\n    } catch (e) {}\n  }\n  function tone(f1, f2, dur, type, vol, delay) {\n    try {\n      if (!audioCtx) return;\n      const now = audioCtx.currentTime + (delay || 0);\n      const osc = audioCtx.createOscillator();\n      const gain = audioCtx.createGain();\n      osc.type = type || 'square';\n      osc.frequency.setValueAtTime(f1, now);\n      if (f2 && f2 !== f1) {\n        osc.frequency.exponentialRampToValueAtTime(Math.max(20, f2), now + dur);\n      }\n      gain.gain.setValueAtTime(vol || 0.07, now);\n      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);\n      osc.connect(gain);\n      gain.connect(audioCtx.destination);\n      osc.start(now);\n      osc.stop(now + dur + 0.01);\n    } catch (e) {}\n  }\n  const sfx = {\n    jump: function () { tone(250, 560, 0.11, 'square', 0.065); },\n    star: function () {\n      tone(880, 880, 0.06, 'square', 0.065, 0);\n      tone(1318, 1318, 0.10, 'square', 0.065, 0.06);\n    },\n    lifeUp: function () {\n      tone(523, 523, 0.07, 'square', 0.075, 0);\n      tone(659, 659, 0.07, 'square', 0.075, 0.07);\n      tone(784, 784, 0.07, 'square', 0.075, 0.14);\n      tone(1046, 1046, 0.16, 'square', 0.085, 0.21);\n    },\n    hurt: function () { tone(200, 68, 0.22, 'sawtooth', 0.095, 0); },\n    milestone: function () {\n      tone(660, 660, 0.07, 'square', 0.055, 0);\n      tone(990, 990, 0.13, 'square', 0.055, 0.08);\n    },\n    over: function () {\n      tone(290, 230, 0.12, 'sawtooth', 0.085, 0);\n      tone(220, 165, 0.14, 'sawtooth', 0.085, 0.13);\n      tone(155, 72, 0.28, 'sawtooth', 0.095, 0.27);\n    }\n  };\n\n  // --- Pixel-Art Sprite Compiler (Offscreen Canvas Caching) ---\n  function compileSprite(grid, palette, scale) {\n    const sc = scale || 2;\n    const h = grid.length;\n    let w = 0;\n    for (let r = 0; r < h; r++) if (grid[r].length > w) w = grid[r].length;\n    const c = document.createElement('canvas');\n    c.width = w * sc;\n    c.height = h * sc;\n    const g = c.getContext('2d');\n    g.imageSmoothingEnabled = false;\n    for (let r = 0; r < h; r++) {\n      const row = grid[r];\n      for (let col = 0; col < row.length; col++) {\n        const ch = row[col];\n        if (ch === '.' || ch === ' ') continue;\n        const color = palette[ch];\n        if (!color) continue;\n        g.fillStyle = color;\n        g.fillRect(col * sc, r * sc, sc, sc);\n      }\n    }\n    return c;\n  }\n\n  // --- 16-Bit Authentic Muted Palettes (Matching Reference Art) ---\n  const PAL_CHAR = {\n    'o': '#1b1817', // crisp dark outline\n    'c': '#393e46', // charcoal cap mid\n    'C': '#545b66', // cap highlight\n    'd': '#252930', // cap brim / dark shadow\n    's': '#d89c72', // skin mid\n    'S': '#ecb58d', // skin highlight\n    'k': '#b3754e', // skin shadow\n    'b': '#27201d', // beard / hair / eyebrows\n    'm': '#9c5a46', // lip tone\n    'w': '#f4efe6', // eye white / sneaker sole\n    'h': '#434d58', // dark grey hoodie mid\n    'H': '#5d6977', // hoodie highlight\n    'D': '#2c333c', // hoodie shadow\n    't': '#1e2228', // black turtleneck undershirt\n    'p': '#2e3540', // dark joggers mid\n    'P': '#414a58', // joggers highlight\n    'n': '#22262e', // sneaker upper\n    'g': '#cfd2d6'  // sneaker sole shadow\n  };\n\n  const PAL_CACTUS = {\n    'o': '#2c4625', // dark olive outline\n    'd': '#497338', // shadow green\n    'm': '#6a984d', // mid sage green\n    'l': '#8eb969', // highlight green\n    'p': '#dbe6b8'  // pale spine dots\n  };\n\n  const PAL_PTERO = {\n    'o': '#3d2d20', // dark brown outline\n    'd': '#7a5c40', // wing shadow\n    'm': '#a78661', // body tan\n    'l': '#c9aa84', // highlight tan\n    'w': '#f8f2e4', // eye white\n    'r': '#9c4536'  // open beak inside\n  };\n\n  const PAL_HEART = {\n    'o': '#2c1816',\n    'r': '#d9382e',\n    'd': '#a3221c',\n    'h': '#ff9990'\n  };\n\n  const PAL_HEART_EMPTY = {\n    'o': '#4e3f32',\n    'r': '#8a7660',\n    'd': '#6e5c4a',\n    'h': '#a8947d'\n  };\n\n  const PAL_STAR_A = {\n    'o': '#6e450c',\n    'y': '#f6bc33',\n    'h': '#fff4b8',\n    'd': '#d48d18'\n  };\n\n  const PAL_STAR_B = {\n    'o': '#6e450c',\n    'y': '#ffd557',\n    'h': '#ffffff',\n    'd': '#e6a020'\n  };\n\n  // --- Detailed 16-Bit Character Sprites (Raj: Black Cap, Beard, Dark Grey Zip Hoodie, Sneakers) ---\n  // Portrait (20x20 -> 40x40px)\n  const SPR_PORTRAIT = compileSprite([\n    '......oooooooo......',\n    '....ooCCccccccoo....',\n    '...oCCccccccccddo...',\n    '..oCccccccccccdddo..',\n    '..occcdddddddddddoo.',\n    '..oddddddddddddddooo',\n    '..obbsSSSSssssbboo..',\n    '..okbsbbSSbbssbo....',\n    '..okbSwoSbwossbo....',\n    '...okSSkSSskssbo....',\n    '...obsbssssbbsbo....',\n    '...obbbmmmmbbbbo....',\n    '....obbbbbbbbbo.....',\n    '.....ooottttoo......',\n    '...ooHHottttoHoo....',\n    '..oHHhhhtttthhhho...',\n    '.oHHhhhhtttthhhhho..',\n    '.oHhhhhDttttDhhhho..',\n    '.oDhhhhDttttDhhhDo..',\n    '.ooooooooooooooooo..'\n  ], PAL_CHAR, 2);\n\n  // Mid-Air Jump Pose (32x34 -> 64x68px, faithfully matching the reference image!)\n  const SPR_JUMP = compileSprite([\n    '.............ooooooo............',\n    '...........ooCCcccccoo..........',\n    '..........oCccccccccddo.........',\n    '..........occcddddddddddo.......',\n    '..........oddddddddddddddo......',\n    '..........obbsSSssssbbooo.......',\n    '..........okbsbbSbbssbo.........',\n    '..........okbSwobwossbo.........',\n    '...........okSSkSSsksbo.........',\n    '...........obsbbbbbbsbo.........',\n    '...........obbbmmmbbbbo.........',\n    '............oobbbbbbbo..........',\n    '.........oooDHottttoo......ooo..',\n    '.......ooHHhhhottttooo....oSSko.',\n    '......oHHhhhhhotttthhho..oSSkko.',\n    '.....oHHhhhhhhhtttthhhhooHHhho..',\n    '....oHhhhhhDhhhtttthhhhhHHhho...',\n    '...oHhhhhDo.ohhtttthhhhhhhho....',\n    '..oSSkhho....ohhtttthhhhhho.....',\n    '..oSkkko.....oDhtttthDoooo......',\n    '...oooo......oDhhhhhDo..........',\n    '.............oPppppppo..........',\n    '............oPPpppppppo.........',\n    '..........ooPppppppppppoo.......',\n    '........ooPpppoooPPppppppo......',\n    '.......oPppppo....ooPPpppo......',\n    '......oPpppo........oPpppo......',\n    '.....oPpppo.........oPpppo..oo..',\n    '.....onnnno.........onnnnoooowo.',\n    '....owonnnno........onnnnnnngwo.',\n    '....owonnnno........onnnnnngwo..',\n    '....owonnnno.........ogggggwo...',\n    '.....ooonno...........oooooo....',\n    '........oo......................'\n  ], PAL_CHAR, 2);\n\n  // Run Frame 1: Wide Stride A (32x34 -> 64x68px)\n  const SPR_RUN1 = compileSprite([\n    '.............ooooooo............',\n    '...........ooCCcccccoo..........',\n    '..........oCccccccccddo.........',\n    '..........occcddddddddddo.......',\n    '..........oddddddddddddddo......',\n    '..........obbsSSssssbbooo.......',\n    '..........okbsbbSbbssbo.........',\n    '..........okbSwobwossbo.........',\n    '...........okSSkSSsksbo.........',\n    '...........obsbbbbbbsbo.........',\n    '...........obbbmmmbbbbo.........',\n    '............oobbbbbbbo..........',\n    '.........oooDHottttoo...........',\n    '........oHHhhhottttooo..........',\n    '.......oHHhhhhhtttthhho.........',\n    '......oHhhhhhhhtttthhhhoo.......',\n    '.....oHhhhhDhhhtttthhhhhho......',\n    '....oHhhhDo.ohhtttthhHHhho......',\n    '....oSSkko..ohhtttthoHHhho......',\n    '.....oooo...oDhtttthoSSkko......',\n    '............oDhhhhhDo.ooo.......',\n    '............oPppppppo...........',\n    '...........oPPpppppppo..........',\n    '..........oPppppppppppo.........',\n    '.........oPpppo.ooPPpppo........',\n    '........oPpppo....oPPpppo.......',\n    '.......oPpppo......oPpppo.......',\n    '......oPpppo........oPpppo......',\n    '.....oPpppo..........oPpppo.....',\n    '....onnnnnno........onnnnnno....',\n    '....onnnnnnno.......onnnnnnno...',\n    '....ogggggggo.......ogggggggo...',\n    '....owwwwwwo........owwwwwwo....',\n    '.....oooooo..........oooooo.....'\n  ], PAL_CHAR, 2);\n\n  // Run Frame 2: Passing Contact A (32x34 -> 64x68px)\n  const SPR_RUN2 = compileSprite([\n    '................................',\n    '.............ooooooo............',\n    '...........ooCCcccccoo..........',\n    '..........oCccccccccddo.........',\n    '..........occcddddddddddo.......',\n    '..........oddddddddddddddo......',\n    '..........obbsSSssssbbooo.......',\n    '..........okbsbbSbbssbo.........',\n    '..........okbSwobwossbo.........',\n    '...........okSSkSSsksbo.........',\n    '...........obsbbbbbbsbo.........',\n    '...........obbbmmmbbbbo.........',\n    '............oobbbbbbbo..........',\n    '.........oooDHottttoo...........',\n    '........oHHhhhottttooo..........',\n    '........oHhhhhhtttthhho.........',\n    '........oHhhhhhtttthhhho........',\n    '........oHhhhhhtttthhhho........',\n    '.........oHhhhhtttthhhho........',\n    '.........oDhhhhtttthhSSko.......',\n    '..........oDhhhhhhhDo.oo........',\n    '...........oPppppppo............',\n    '...........oPPpppppo............',\n    '...........oPppppppo............',\n    '...........oPpppppo.............',\n    '...........oPpppppo.............',\n    '...........oPpppppo.............',\n    '...........oPpppppo.............',\n    '...........oPpppppo.............',\n    '..........onnnnnnno.............',\n    '..........onnnnnnnno............',\n    '..........oggggggggo............',\n    '..........owwwwwwwwo............',\n    '...........oooooooo.............'\n  ], PAL_CHAR, 2);\n\n  // Run Frame 3: Wide Stride B (32x34 -> 64x68px)\n  const SPR_RUN3 = compileSprite([\n    '.............ooooooo............',\n    '...........ooCCcccccoo..........',\n    '..........oCccccccccddo.........',\n    '..........occcddddddddddo.......',\n    '..........oddddddddddddddo......',\n    '..........obbsSSssssbbooo.......',\n    '..........okbsbbSbbssbo.........',\n    '..........okbSwobwossbo.........',\n    '...........okSSkSSsksbo.........',\n    '...........obsbbbbbbsbo.........',\n    '...........obbbmmmbbbbo.........',\n    '............oobbbbbbbo..........',\n    '.........oooDHottttoo...........',\n    '........oHHhhhottttooo..........',\n    '.......oHHhhhhhtttthhho.........',\n    '.......oHhhhhhhtttthhho.........',\n    '.......oHhhhDhhtttthhho.........',\n    '.......oHhhDo.hhtttthhho........',\n    '........oSSko.hhtttthhho........',\n    '.........ooo..DhtttthhSSko......',\n    '.............oDhhhhhDo.oo.......',\n    '............oPppppppo...........',\n    '...........oPppppppppo..........',\n    '..........oPppppppppppo.........',\n    '..........oPPpppo.oPpppo........',\n    '.........oPPpppo...oPpppo.......',\n    '........oPpppo......oPpppo......',\n    '........oPpppo.......oPpppo.....',\n    '.......oPpppo.........oPpppo....',\n    '......onnnnnno.......onnnnnno...',\n    '......onnnnnnno......onnnnnnno..',\n    '......ogggggggo......ogggggggo..',\n    '......owwwwwwo.......owwwwwwo...',\n    '.......oooooo.........oooooo....'\n  ], PAL_CHAR, 2);\n\n  // Duck Pose (32x24 -> 64x48px)\n  const SPR_DUCK = compileSprite([\n    '................................',\n    '................ooooooo.........',\n    '..............ooCCcccccoo.......',\n    '.............oCccccccccddo......',\n    '.............occcddddddddddo....',\n    '.............oddddddddddddddo...',\n    '.............obbsSSssssbbooo....',\n    '.............okbsbbSbbssbo......',\n    '.............okbSwobwossbo......',\n    '......ooooooo.okSSkSSsksbo......',\n    '....ooHHhhhhhoobsbbbbbbsbo......',\n    '...oHHhhhhhhhhoobbbmmmbbbo......',\n    '..oHHhhhhhhhhhhootttttttoo......',\n    '..oHhhhhhhhhhhhhtttttthhho......',\n    '..oDhhhhhhhhhhhhtttttthhho......',\n    '...oDhhhhhhhhhhhtttttthho.......',\n    '....ooPpppppppppoottttoo........',\n    '.....oPPppppppppppoooo..........',\n    '.....oPpppo...ooPPpppo..........',\n    '.....oPpppo.....oPpppo..........',\n    '....onnnnnno...onnnnnno.........',\n    '....onnnnnnno..onnnnnnno........',\n    '....ogggggggo..ogggggggo........',\n    '....owwwwwwo...owwwwwwo.........'\n  ], PAL_CHAR, 2);\n\n  // --- Detailed 16-Bit Cacti (Matching Reference Olive/Sage Shading & Ribs) ---\n  // Tall Saguaro (18x28 -> 36x56px)\n  const SPR_SAGUARO_TALL = compileSprite([\n    '.......oooo.......',\n    '......olmmlo......',\n    '......olmdmo......',\n    '......olpmmo......',\n    '..ooo.olmdmo......',\n    '.olmloolmdmo......',\n    '.olmdoolmdmo..ooo.',\n    '.olmdoolmdmoolmmlo',\n    '.olmdoolmdmoolmdmo',\n    '.olmdoolmdmoolmdmo',\n    '.olmdoolmpmlolmdmo',\n    '.olmdoolmdmdolmdmo',\n    '.olmdoolmdmdolmdmo',\n    '.olmdmmllmdmolmdmo',\n    '..odmmmmmdmdmmmdmo',\n    '...oooodmdmdmmmdo.',\n    '......olmdmdoooo..',\n    '......olmdmo......',\n    '......olpmmo......',\n    '......olmdmo......',\n    '......olmdmo......',\n    '......olmdmo......',\n    '......olmdmo......',\n    '......olpmmo......',\n    '......olmdmo......',\n    '......olmdmo......',\n    '......olmdmo......',\n    '.....ooddddoo.....'\n  ], PAL_CACTUS, 2);\n\n  // Medium Saguaro (16x22 -> 32x44px)\n  const SPR_SAGUARO_MED = compileSprite([\n    '......oooo......',\n    '.....olmmlo.....',\n    '.....olmdmo.....',\n    '.ooo.olpmmo.....',\n    'olmloolmdmo.ooo.',\n    'olmdoolmdmolmmlo',\n    'olmdoolmdmolmdmo',\n    'olmdoolmdmolmdmo',\n    'olmdoolmpmlomdmo',\n    'olmdmmllmdmmdmdo',\n    '.odmmmmmdmdmmdo.',\n    '..oooodmdmdooo..',\n    '.....olmdmo.....',\n    '.....olmdmo.....',\n    '.....olpmmo.....',\n    '.....olmdmo.....',\n    '.....olmdmo.....',\n    '.....olmdmo.....',\n    '.....olpmmo.....',\n    '.....olmdmo.....',\n    '.....olmdmo.....',\n    '....ooddddoo....'\n  ], PAL_CACTUS, 2);\n\n  // Prickly Pear Bush Cluster (24x17 -> 48x34px, just like under Raj in reference image!)\n  const SPR_CACTUS_BUSH = compileSprite([\n    '........oooo............',\n    '.......olmmlo...........',\n    '......olpmmdmo....ooo...',\n    '......olmdmdmo...olmlo..',\n    '..ooo.olmdmdmo..olpmmdo.',\n    '.olmloolmdmdmo..olmdmdo.',\n    'olpmmdolmdmdmoololmdmdo.',\n    'olmdmdolmdmdmolmlomdmdo.',\n    'olmdmdolpmmdmolmdomdmdo.',\n    'olmdmdolmdmdmolmdomdmdo.',\n    'olmdmdolmdmdmolmdomdmdo.',\n    '.odmdmolmdmdmolmdomdmdo.',\n    '.odmdmolmdmdmolmdomdmdo.',\n    '..odmdolmdmdmolmdomddo..',\n    '..odmdodmdmdmodmdodddo..',\n    '...odddoddddddodddodo...',\n    '....oooooooooooooooo....'\n  ], PAL_CACTUS, 2);\n\n  // --- Detailed 16-Bit Pterodactyl (24x18 -> 48x36px) ---\n  const SPR_PTERO_UP = compileSprite([\n    '..................ooooo.',\n    '.................olllmo.',\n    '................ollmmmo.',\n    '..............oollmmmmo.',\n    '.............ollmmmmddo.',\n    '......ooo...ollmmmmddo..',\n    '.....ollmoo.olmmmmddo...',\n    '....ollmmmooolmmmddo....',\n    '..ooollwmmooommmddo.....',\n    '.olllmmmmmooommddo......',\n    'oolllrmmmmooommddoo.....',\n    '.ooorrmmmmooommmdddo....',\n    '....oooommmmmmdddddo....',\n    '.......oooommmmdddo.....',\n    '..........oommddoo......',\n    '...........oddooo.......',\n    '............oo..........',\n    '........................'\n  ], PAL_PTERO, 2);\n\n  const SPR_PTERO_DOWN = compileSprite([\n    '........................',\n    '........................',\n    '......ooo...............',\n    '.....ollmoo.............',\n    '....ollmmmoo............',\n    '..ooollwmmooooo.........',\n    '.olllmmmmmoommddoo......',\n    'oolllrmmmmoommmmddoo....',\n    '.ooorrmmmmoommmmmdddo...',\n    '....oooommmmmmdddddo....',\n    '.......oooommmmdddo.....',\n    '..........olmmmddo......',\n    '..........ollmmddo......',\n    '...........ollmddo......',\n    '............ollmdo......',\n    '.............olmdo......',\n    '..............omdo......',\n    '...............oo.......'\n  ], PAL_PTERO, 2);\n\n  // --- HUD Hearts & Golden Stars ---\n  const HEART_GRID = [\n    '.oo..oo.',\n    'orrhooro',\n    'orhrorro',\n    'orrrrrdo',\n    '.orrrdo.',\n    '..orrdo.',\n    '...odo..'\n  ];\n  const SPR_HEART = compileSprite(HEART_GRID, PAL_HEART, 2);\n  const SPR_HEART_EMPTY = compileSprite(HEART_GRID, PAL_HEART_EMPTY, 2);\n\n  const STAR_GRID = [\n    '....o....',\n    '...oho...',\n    '...oyo...',\n    'ooohyyooo',\n    '.ooyyyyo.',\n    '..oyydo..',\n    '..oyoyo..',\n    '.oo...oo.'\n  ];\n  const SPR_STAR_A = compileSprite(STAR_GRID, PAL_STAR_A, 2);\n  const SPR_STAR_B = compileSprite(STAR_GRID, PAL_STAR_B, 2);\n\n  // --- Game State ---\n  let state = 'START'; // 'START' | 'PLAYING' | 'GAMEOVER'\n  let score = 0;\n  let highScore = getSavedHigh();\n  let lastMilestone = 0;\n  let lives = 3;\n  const MAX_LIVES = 15;\n  let starsCollected = 0;\n  let speed = 4.2;\n  let frame = 0;\n  let shakeTimer = 0;\n  let gameOverLock = 0;\n\n  const player = {\n    x: PLAYER_X,\n    y: GROUND_Y,\n    vy: 0,\n    onGround: true,\n    ducking: false,\n    invuln: 0,\n    runTimer: 0\n  };\n\n  let obstacles = [];\n  let stars = [];\n  let particles = [];\n  let popups = [];\n  let clouds = [];\n  let bgCacti = [];\n  let rocks = [];\n  let grassTufts = [];\n  let sandSpeckles = [];\n  let nightStars = [];\n  let nextObstacleDist = 330;\n  let nextStarDist = 1450;\n\n  function initScenery() {\n    clouds = [\n      { x: 46, y: 84, w: 86, h: 24, spd: 0.25 },\n      { x: 328, y: 142, w: 48, h: 14, spd: 0.18 },\n      { x: 518, y: 66, w: 94, h: 26, spd: 0.30 }\n    ];\n    bgCacti = [\n      { x: 422, h: 36, col: '#b58d58' },\n      { x: 516, h: 28, col: '#849a5d' },\n      { x: 205, h: 30, col: '#b58d58' }\n    ];\n    rocks = [];\n    for (let i = 0; i < 12; i++) {\n      rocks.push({\n        x: i * 58 + Math.random() * 28,\n        y: GROUND_Y + 6 + Math.floor(Math.random() * 14),\n        w: 8 + Math.floor(Math.random() * 8)\n      });\n    }\n    grassTufts = [];\n    for (let i = 0; i < 8; i++) {\n      grassTufts.push({\n        x: i * 84 + Math.random() * 40,\n        h: 10 + Math.floor(Math.random() * 8)\n      });\n    }\n    sandSpeckles = [];\n    for (let i = 0; i < 42; i++) {\n      sandSpeckles.push({\n        x: Math.random() * W,\n        y: GROUND_Y + 3 + Math.random() * 20,\n        w: 2 + Math.floor(Math.random() * 5),\n        c: Math.random() > 0.5 ? '#d4ad70' : '#f7e3b2'\n      });\n    }\n    nightStars = [];\n    for (let i = 0; i < 38; i++) {\n      nightStars.push({\n        x: Math.floor(Math.random() * W),\n        y: Math.floor(Math.random() * 172),\n        s: Math.random() > 0.72 ? 2 : 1,\n        p: Math.random() * Math.PI * 2\n      });\n    }\n  }\n  initScenery();\n\n  function resetGame() {\n    score = 0;\n    lastMilestone = 0;\n    lives = 3;\n    starsCollected = 0;\n    speed = 4.2;\n    shakeTimer = 0;\n    player.y = GROUND_Y;\n    player.vy = 0;\n    player.onGround = true;\n    player.ducking = false;\n    player.invuln = 0;\n    obstacles = [];\n    stars = [];\n    particles = [];\n    popups = [];\n    nextObstacleDist = 300;\n    nextStarDist = 1400 + Math.random() * 700;\n    state = 'PLAYING';\n  }\n\n  function triggerJump() {\n    ensureAudio();\n    if (state === 'START') {\n      resetGame();\n      player.vy = -13.0;\n      player.onGround = false;\n      spawnDust(player.x + 24, GROUND_Y, 8);\n      sfx.jump();\n      return;\n    }\n    if (state === 'GAMEOVER') {\n      if (gameOverLock <= 0) resetGame();\n      return;\n    }\n    if (state === 'PLAYING' && player.onGround) {\n      player.vy = -13.0;\n      player.onGround = false;\n      player.ducking = false;\n      spawnDust(player.x + 24, GROUND_Y, 8);\n      sfx.jump();\n    }\n  }\n\n  // --- Tap Anywhere to Jump (+ Keyboard support) ---\n  window.addEventListener('pointerdown', function (e) {\n    e.preventDefault();\n    triggerJump();\n  }, { passive: false });\n\n  window.addEventListener('keydown', function (e) {\n    if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Enter') {\n      e.preventDefault();\n      if (!e.repeat) triggerJump();\n    } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {\n      e.preventDefault();\n      if (state === 'PLAYING') {\n        player.ducking = true;\n        if (!player.onGround && player.vy < 9) player.vy = 9;\n      }\n    }\n  });\n  window.addEventListener('keyup', function (e) {\n    if (e.code === 'ArrowDown' || e.code === 'KeyS') player.ducking = false;\n  });\n\n  // --- Particles & Popups ---\n  function spawnDust(x, y, count) {\n    for (let i = 0; i < count; i++) {\n      particles.push({\n        x: x + (Math.random() - 0.5) * 20,\n        y: y - 2 - Math.random() * 6,\n        vx: -speed * 0.32 - Math.random() * 1.4,\n        vy: -0.4 - Math.random() * 1.4,\n        size: 4 + Math.floor(Math.random() * 4),\n        life: 16 + Math.floor(Math.random() * 12),\n        maxLife: 28,\n        color: '#eed7a7'\n      });\n    }\n  }\n\n  function spawnSparkles(x, y, color, count) {\n    for (let i = 0; i < count; i++) {\n      const ang = (Math.PI * 2 * i) / count + Math.random() * 0.35;\n      const spd = 1.4 + Math.random() * 2.2;\n      particles.push({\n        x: x,\n        y: y,\n        vx: Math.cos(ang) * spd,\n        vy: Math.sin(ang) * spd - 0.5,\n        size: 3,\n        life: 18 + Math.floor(Math.random() * 12),\n        maxLife: 30,\n        color: color\n      });\n    }\n  }\n\n  function addPopup(x, y, text, color) {\n    popups.push({ x: x, y: y, text: text, color: color, life: 48, maxLife: 48 });\n  }\n\n  // --- Day -> Sunset -> Night Palette Interpolation ---\n  function hexToRgb(hex) {\n    const n = parseInt(hex.slice(1), 16);\n    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];\n  }\n  function lerpColor(c1, c2, t) {\n    const a = hexToRgb(c1), b = hexToRgb(c2);\n    return 'rgb(' +\n      Math.round(a[0] + (b[0] - a[0]) * t) + ',' +\n      Math.round(a[1] + (b[1] - a[1]) * t) + ',' +\n      Math.round(a[2] + (b[2] - a[2]) * t) + ')';\n  }\n\n  function getSkyPalette() {\n    const phase = (score % 1500) / 500;\n    const day = {\n      skyTop: '#fbf1d3', skyBot: '#f7e5b9',\n      dune1: '#e6c281', dune2: '#d8ae6c',\n      cloudFill: '#fdf6e4', cloudEdge: '#dfc698', cloudBot: '#eedab2',\n      nightAlpha: 0\n    };\n    const sunset = {\n      skyTop: '#e38e60', skyBot: '#f3c380',\n      dune1: '#c48152', dune2: '#a4643f',\n      cloudFill: '#ffe3c4', cloudEdge: '#cf8e63', cloudBot: '#e8aa7e',\n      nightAlpha: 0.25\n    };\n    const night = {\n      skyTop: '#1c2640', skyBot: '#323f63',\n      dune1: '#2a3552', dune2: '#202840',\n      cloudFill: '#556384', cloudEdge: '#3a4663', cloudBot: '#465373',\n      nightAlpha: 1\n    };\n\n    let f = day, to = day, t = 0;\n    if (phase < 0.8) { f = day; to = day; t = 0; }\n    else if (phase < 1.0) { f = day; to = sunset; t = (phase - 0.8) / 0.2; }\n    else if (phase < 1.8) { f = sunset; to = sunset; t = 0; }\n    else if (phase < 2.0) { f = sunset; to = night; t = (phase - 1.8) / 0.2; }\n    else if (phase < 2.8) { f = night; to = night; t = 0; }\n    else { f = night; to = day; t = (phase - 2.8) / 0.2; }\n\n    return {\n      skyTop: lerpColor(f.skyTop, to.skyTop, t),\n      skyBot: lerpColor(f.skyBot, to.skyBot, t),\n      dune1: lerpColor(f.dune1, to.dune1, t),\n      dune2: lerpColor(f.dune2, to.dune2, t),\n      cloudFill: lerpColor(f.cloudFill, to.cloudFill, t),\n      cloudEdge: lerpColor(f.cloudEdge, to.cloudEdge, t),\n      cloudBot: lerpColor(f.cloudBot, to.cloudBot, t),\n      nightAlpha: f.nightAlpha + (to.nightAlpha - f.nightAlpha) * t\n    };\n  }\n\n  function px(x, y, w, h, color) {\n    ctx.fillStyle = color;\n    ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));\n  }\n\n  // --- Pixel-Art Sun (Authentic 16-bit stepped circle + dotted rays, no smooth arcs!) ---\n  function drawPixelSun(cx, cy, nightAlpha) {\n    const s = 2;\n    if (nightAlpha < 0.7) {\n      // Dotted pixel sun rays (12 directions)\n      for (let i = 0; i < 12; i++) {\n        const a = (Math.PI * 2 * i) / 12 + frame * 0.003;\n        const r1 = 21;\n        const r2 = 27;\n        px(cx + Math.cos(a) * r1 - 1, cy + Math.sin(a) * r1 - 1, s, s, '#f2c361');\n        px(cx + Math.cos(a) * r2 - 1, cy + Math.sin(a) * r2 - 1, s, s, '#f6d887');\n      }\n      // Pixelated ring + pale cream core\n      for (let dy = -8; dy <= 8; dy++) {\n        for (let dx = -8; dx <= 8; dx++) {\n          const d2 = dx * dx + dy * dy;\n          if (d2 <= 66) {\n            const col = d2 > 48 ? '#f4cd73' : '#fff9d6';\n            px(cx + dx * s, cy + dy * s, s, s, col);\n          }\n        }\n      }\n    } else {\n      // Pixel Crescent Moon\n      for (let dy = -7; dy <= 7; dy++) {\n        for (let dx = -7; dx <= 7; dx++) {\n          const d1 = dx * dx + dy * dy;\n          const d2 = (dx - 3) * (dx - 3) + (dy + 1) * (dy + 1);\n          if (d1 <= 49 && d2 > 32) {\n            px(cx + dx * s, cy + dy * s, s, s, '#eef3ff');\n          }\n        }\n      }\n    }\n  }\n\n  // --- Pixel-Art Outlined Cloud ---\n  function drawPixelCloud(c, pal) {\n    const x = Math.round(c.x);\n    const y = Math.round(c.y);\n    const w = c.w;\n    const h = c.h;\n    // Soft tan outline\n    px(x + 2, y + h - 4, w - 4, 4, pal.cloudEdge);\n    px(x, y + 6, w, h - 8, pal.cloudEdge);\n    px(x + Math.round(w * 0.18), y, Math.round(w * 0.44), 10, pal.cloudEdge);\n    px(x + Math.round(w * 0.46), y + 2, Math.round(w * 0.34), 10, pal.cloudEdge);\n    // Ivory interior\n    px(x + 2, y + 8, w - 4, h - 12, pal.cloudFill);\n    px(x + Math.round(w * 0.18) + 2, y + 2, Math.round(w * 0.44) - 4, 10, pal.cloudFill);\n    px(x + Math.round(w * 0.46) + 2, y + 4, Math.round(w * 0.34) - 4, 10, pal.cloudFill);\n    // Warm shaded bottom strip\n    px(x + 4, y + h - 6, w - 8, 2, pal.cloudBot);\n  }\n\n  // --- Pixel-Art Outlined Desert Rock ---\n  function drawRock(r) {\n    const x = Math.round(r.x);\n    const y = Math.round(r.y);\n    const w = r.w;\n    px(x + 2, y - 4, w - 4, 2, '#6b5033');\n    px(x, y - 2, w, 4, '#6b5033');\n    px(x + 2, y - 2, w - 4, 2, '#d8be90');\n    px(x + 2, y, w - 4, 2, '#b59260');\n  }\n\n  // --- Pixel-Art Dry Desert Grass Tuft ---\n  function drawGrassTuft(g) {\n    const x = Math.round(g.x);\n    const y = GROUND_Y;\n    const h = g.h;\n    px(x, y - h, 2, h, '#8c7246');\n    px(x - 4, y - h + 4, 2, h - 4, '#735b34');\n    px(x + 4, y - h + 3, 2, h - 3, '#a68b58');\n    px(x - 7, y - Math.floor(h * 0.55), 2, Math.floor(h * 0.55), '#8c7246');\n    px(x + 7, y - Math.floor(h * 0.6), 2, Math.floor(h * 0.6), '#735b34');\n  }\n\n  // --- Full Desert Environment ---\n  function drawEnvironment(pal) {\n    // Stepped 16-bit sky bands (warm cream gradient)\n    const grad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);\n    grad.addColorStop(0, pal.skyTop);\n    grad.addColorStop(1, pal.skyBot);\n    ctx.fillStyle = grad;\n    ctx.fillRect(0, 0, W, GROUND_Y);\n\n    // Night stars\n    if (pal.nightAlpha > 0.05) {\n      for (let i = 0; i < nightStars.length; i++) {\n        const st = nightStars[i];\n        const tw = 0.5 + 0.5 * Math.sin(frame * 0.06 + st.p);\n        ctx.fillStyle = 'rgba(255, 250, 224, ' + (pal.nightAlpha * tw).toFixed(2) + ')';\n        ctx.fillRect(st.x, st.y, st.s * 2, st.s * 2);\n      }\n    }\n\n    drawPixelSun(404, 78, pal.nightAlpha);\n\n    for (let i = 0; i < clouds.length; i++) {\n      drawPixelCloud(clouds[i], pal);\n    }\n\n    // Pixel-stepped Distant Dunes (Layer 1)\n    ctx.fillStyle = pal.dune1;\n    for (let x = 0; x < W; x += 4) {\n      const h = Math.round((36 + Math.sin((x + score * 0.5) * 0.011) * 18 + Math.cos((x + score * 0.3) * 0.023) * 7) / 2) * 2;\n      ctx.fillRect(x, GROUND_Y - h, 4, h);\n    }\n\n    // Pixel-stepped Closer Dunes (Layer 2)\n    ctx.fillStyle = pal.dune2;\n    for (let x = 0; x < W; x += 4) {\n      const h = Math.round((18 + Math.sin((x + score * 1.05) * 0.017 + 1.8) * 10) / 2) * 2;\n      ctx.fillRect(x, GROUND_Y - h, 4, h);\n    }\n\n    // Distant Background Silhouette Cacti\n    for (let i = 0; i < bgCacti.length; i++) {\n      const bc = bgCacti[i];\n      const col = pal.nightAlpha > 0.5 ? '#263348' : bc.col;\n      px(bc.x, GROUND_Y - bc.h, 6, bc.h, col);\n      px(bc.x - 6, GROUND_Y - bc.h + 10, 6, 4, col);\n      px(bc.x - 6, GROUND_Y - bc.h + 4, 4, 8, col);\n      px(bc.x + 6, GROUND_Y - bc.h + 14, 6, 4, col);\n      px(bc.x + 8, GROUND_Y - bc.h + 8, 4, 8, col);\n    }\n\n    // Dry Grass Tufts along horizon\n    for (let i = 0; i < grassTufts.length; i++) {\n      drawGrassTuft(grassTufts[i]);\n    }\n\n    // Ground Sand & Dithered Earth Edge (Matching Reference)\n    px(0, GROUND_Y, W, 2, '#9c7848');       // crisp horizon line\n    px(0, GROUND_Y + 2, W, 4, '#f5dda8');   // bright sunlit sand edge\n    px(0, GROUND_Y + 6, W, 18, '#eccb8e');  // main sand\n    px(0, GROUND_Y + 24, W, 4, '#c79f62');  // sand shadow band\n    px(0, GROUND_Y + 28, W, H - (GROUND_Y + 28), '#8f6d43'); // rich earth below\n\n    // Pixel dithering along sand-to-earth transition\n    const ditherOffset = Math.floor(score * 3) % 8;\n    for (let x = -ditherOffset; x < W; x += 4) {\n      px(x, GROUND_Y + 26, 2, 2, '#8f6d43');\n      px(x + 2, GROUND_Y + 28, 2, 2, '#c79f62');\n    }\n\n    // Sand speckles & outlined rocks\n    for (let i = 0; i < sandSpeckles.length; i++) {\n      const sp = sandSpeckles[i];\n      px(sp.x, sp.y, sp.w, 2, sp.c);\n    }\n    for (let i = 0; i < rocks.length; i++) {\n      drawRock(rocks[i]);\n    }\n  }\n\n  // --- Draw Player ---\n  function drawPlayer() {\n    if (player.invuln > 0 && Math.floor(frame / 4) % 2 === 0) return;\n\n    const heightOffGround = Math.max(0, GROUND_Y - player.y);\n    const shadowW = Math.max(22, 46 - heightOffGround * 0.25);\n    ctx.fillStyle = 'rgba(110, 78, 38, 0.34)';\n    px(player.x + 32 - shadowW / 2, GROUND_Y + 1, shadowW, 4, 'rgba(110, 78, 38, 0.34)');\n    px(player.x + 32 - shadowW / 2 + 4, GROUND_Y + 5, shadowW - 8, 2, 'rgba(110, 78, 38, 0.22)');\n\n    let spr;\n    let drawY;\n    if (!player.onGround) {\n      spr = SPR_JUMP;\n      drawY = player.y - spr.height + 2;\n    } else if (player.ducking) {\n      spr = SPR_DUCK;\n      drawY = player.y - spr.height + 2;\n    } else {\n      const step = Math.floor(player.runTimer / 5) % 4;\n      spr = (step === 0) ? SPR_RUN1 : (step === 1 || step === 3 ? SPR_RUN2 : SPR_RUN3);\n      drawY = player.y - spr.height + 2;\n    }\n\n    ctx.drawImage(spr, Math.round(player.x), Math.round(drawY));\n  }\n\n  // --- Minimalist 16-Bit HUD ---\n  function drawHUD(pal) {\n    const textCol = pal.nightAlpha > 0.5 ? '#f5eedc' : '#3a3028';\n    const subCol = pal.nightAlpha > 0.5 ? '#c6cedf' : '#6c5c4c';\n\n    // Top-Left: Pixel Portrait + P1 + Hearts + Star Counter\n    ctx.drawImage(SPR_PORTRAIT, 14, 10);\n\n    ctx.fillStyle = textCol;\n    ctx.font = 'bold 16px \"Courier New\", monospace';\n    ctx.textAlign = 'left';\n    ctx.fillText('P1', 60, 24);\n\n    if (lives <= 5) {\n      const slots = Math.max(3, lives);\n      for (let i = 0; i < slots; i++) {\n        ctx.drawImage(i < lives ? SPR_HEART : SPR_HEART_EMPTY, 60 + i * 20, 30);\n      }\n    } else {\n      ctx.drawImage(SPR_HEART, 60, 30);\n      ctx.fillStyle = textCol;\n      ctx.font = 'bold 14px \"Courier New\", monospace';\n      ctx.fillText('x' + lives, 80, 42);\n    }\n\n    ctx.fillStyle = '#c97d00';\n    ctx.font = 'bold 13px \"Courier New\", monospace';\n    ctx.fillText('★ ' + starsCollected + '/10', 60, 60);\n\n    // Top-Right: HI & SCORE\n    const hiStr = String(Math.floor(highScore)).padStart(5, '0');\n    const scStr = String(Math.floor(score)).padStart(5, '0');\n    ctx.textAlign = 'right';\n    ctx.font = 'bold 16px \"Courier New\", monospace';\n    ctx.fillStyle = subCol;\n    ctx.fillText('HI ' + hiStr, W - 150, 26);\n    ctx.fillStyle = textCol;\n    ctx.fillText('SCORE ' + scStr, W - 18, 26);\n    ctx.textAlign = 'left';\n  }\n\n  // --- Start & Game Over Overlays ---\n  function drawOverlay() {\n    if (state === 'START') {\n      ctx.fillStyle = 'rgba(34, 24, 16, 0.42)';\n      ctx.fillRect(W / 2 - 152, 98, 304, 80);\n      ctx.strokeStyle = '#f4cd73';\n      ctx.lineWidth = 3;\n      ctx.strokeRect(W / 2 - 152, 98, 304, 80);\n\n      ctx.textAlign = 'center';\n      ctx.fillStyle = '#fff9e6';\n      ctx.font = 'bold 28px \"Courier New\", monospace';\n      ctx.fillText('RAJ RUNNER', W / 2, 134);\n\n      if (Math.floor(frame / 28) % 2 === 0) {\n        ctx.fillStyle = '#ffd557';\n        ctx.font = 'bold 14px \"Courier New\", monospace';\n        ctx.fillText('TAP ANYWHERE TO PLAY', W / 2, 162);\n      }\n      ctx.textAlign = 'left';\n    } else if (state === 'GAMEOVER') {\n      ctx.fillStyle = 'rgba(28, 20, 14, 0.58)';\n      ctx.fillRect(W / 2 - 152, 92, 304, 94);\n      ctx.strokeStyle = '#e56b5e';\n      ctx.lineWidth = 3;\n      ctx.strokeRect(W / 2 - 152, 92, 304, 94);\n\n      ctx.textAlign = 'center';\n      ctx.fillStyle = '#ff9990';\n      ctx.font = 'bold 26px \"Courier New\", monospace';\n      ctx.fillText('GAME OVER', W / 2, 127);\n\n      ctx.fillStyle = '#fff9e6';\n      ctx.font = 'bold 15px \"Courier New\", monospace';\n      ctx.fillText('SCORE: ' + Math.floor(score) + '   HI: ' + Math.floor(highScore), W / 2, 152);\n\n      if (gameOverLock <= 0 && Math.floor(frame / 26) % 2 === 0) {\n        ctx.fillStyle = '#ffd557';\n        ctx.font = 'bold 13px \"Courier New\", monospace';\n        ctx.fillText('TAP ANYWHERE TO RESTART', W / 2, 174);\n      }\n      ctx.textAlign = 'left';\n    }\n  }\n\n  // --- Main Update Loop ---\n  function update() {\n    frame++;\n\n    for (let i = 0; i < clouds.length; i++) {\n      clouds[i].x -= clouds[i].spd * (state === 'PLAYING' ? 1.5 : 0.7);\n      if (clouds[i].x < -110) clouds[i].x = W + 40;\n    }\n\n    if (gameOverLock > 0) gameOverLock--;\n    if (shakeTimer > 0) shakeTimer--;\n\n    if (state !== 'PLAYING') return;\n\n    speed = Math.min(8.5, 4.2 + score * 0.0016);\n    score += speed * 0.032;\n\n    if (score > highScore) {\n      highScore = score;\n      saveHigh(highScore);\n    }\n    const milestone = Math.floor(score / 100);\n    if (milestone > lastMilestone && milestone > 0) {\n      lastMilestone = milestone;\n      sfx.milestone();\n    }\n\n    // Parallax scenery scroll\n    for (let i = 0; i < bgCacti.length; i++) {\n      bgCacti[i].x -= speed * 0.25;\n      if (bgCacti[i].x < -24) {\n        bgCacti[i].x = W + 40 + Math.random() * 160;\n        bgCacti[i].h = 24 + Math.floor(Math.random() * 16);\n      }\n    }\n    for (let i = 0; i < rocks.length; i++) {\n      rocks[i].x -= speed;\n      if (rocks[i].x < -20) {\n        rocks[i].x = W + Math.random() * 40;\n        rocks[i].y = GROUND_Y + 6 + Math.floor(Math.random() * 14);\n      }\n    }\n    for (let i = 0; i < grassTufts.length; i++) {\n      grassTufts[i].x -= speed * 0.92;\n      if (grassTufts[i].x < -20) {\n        grassTufts[i].x = W + 20 + Math.random() * 80;\n      }\n    }\n    for (let i = 0; i < sandSpeckles.length; i++) {\n      sandSpeckles[i].x -= speed;\n      if (sandSpeckles[i].x < -10) {\n        sandSpeckles[i].x = W + Math.random() * 20;\n      }\n    }\n\n    // Player physics\n    if (!player.onGround) {\n      player.vy += 0.68;\n      player.y += player.vy;\n      if (player.y >= GROUND_Y) {\n        player.y = GROUND_Y;\n        player.vy = 0;\n        player.onGround = true;\n        spawnDust(player.x + 26, GROUND_Y, 6);\n      }\n    } else {\n      player.runTimer++;\n      if (player.runTimer % 14 === 0) spawnDust(player.x + 18, GROUND_Y, 2);\n    }\n    if (player.invuln > 0) player.invuln--;\n\n    // Spawn Obstacles\n    nextObstacleDist -= speed;\n    if (nextObstacleDist <= 0) {\n      const canBird = score >= 300 && Math.random() < 0.30;\n      if (canBird) {\n        const lowBird = Math.random() < 0.68;\n        obstacles.push({\n          type: 'bird',\n          x: W + 30,\n          y: lowBird ? GROUND_Y - 46 : GROUND_Y - 88,\n          w: SPR_PTERO_UP.width,\n          h: SPR_PTERO_UP.height,\n          flapOffset: Math.floor(Math.random() * 18)\n        });\n      } else {\n        const r = Math.random();\n        const spr = r < 0.38 ? SPR_SAGUARO_TALL : (r < 0.72 ? SPR_SAGUARO_MED : SPR_CACTUS_BUSH);\n        obstacles.push({\n          type: 'cactus',\n          spr: spr,\n          x: W + 30,\n          y: GROUND_Y,\n          w: spr.width,\n          h: spr.height\n        });\n      }\n      const minGap = 250 + speed * 14;\n      const maxGap = 410 + speed * 22;\n      nextObstacleDist = minGap + Math.random() * (maxGap - minGap);\n    }\n\n    // Spawn High-Altitude Golden Stars (well-spaced: 1400-2400px apart)\n    nextStarDist -= speed;\n    if (nextStarDist <= 0) {\n      const starY = GROUND_Y - 102 - Math.floor(Math.random() * 20);\n      stars.push({\n        x: W + 40,\n        y: starY,\n        baseY: starY,\n        phase: Math.random() * Math.PI * 2\n      });\n      nextStarDist = 1400 + Math.random() * 1000;\n    }\n\n    // Fair Player Hitbox (trimmed to body core, excluding empty sprite padding)\n    const isDuck = player.ducking && player.onGround;\n    const pBox = {\n      x: player.x + 18,\n      y: player.y - (isDuck ? 36 : 56),\n      w: 26,\n      h: isDuck ? 34 : 52\n    };\n\n    // Obstacles update & collision\n    for (let i = obstacles.length - 1; i >= 0; i--) {\n      const o = obstacles[i];\n      o.x -= o.type === 'bird' ? speed * 1.15 : speed;\n      if (o.x < -80) {\n        obstacles.splice(i, 1);\n        continue;\n      }\n\n      if (player.invuln <= 0) {\n        const oBox = o.type === 'bird'\n          ? { x: o.x + 6, y: o.y + 8, w: o.w - 14, h: o.h - 14 }\n          : { x: o.x + 8, y: o.y - o.h + 8, w: o.w - 16, h: o.h - 8 };\n\n        if (\n          pBox.x < oBox.x + oBox.w &&\n          pBox.x + pBox.w > oBox.x &&\n          pBox.y < oBox.y + oBox.h &&\n          pBox.y + pBox.h > oBox.y\n        ) {\n          lives--;\n          shakeTimer = 14;\n          spawnSparkles(player.x + 32, player.y - 32, '#ff8a80', 10);\n          if (lives <= 0) {\n            lives = 0;\n            state = 'GAMEOVER';\n            gameOverLock = 26;\n            sfx.over();\n          } else {\n            player.invuln = 90;\n            addPopup(player.x + 32, player.y - 68, '-1 LIFE', '#ff8a80');\n            sfx.hurt();\n          }\n        }\n      }\n    }\n\n    // Golden Stars update & collection\n    for (let i = stars.length - 1; i >= 0; i--) {\n      const st = stars[i];\n      st.x -= speed;\n      st.y = st.baseY + Math.sin(frame * 0.1 + st.phase) * 4;\n      if (st.x < -30) {\n        stars.splice(i, 1);\n        continue;\n      }\n\n      if (\n        pBox.x < st.x + 16 &&\n        pBox.x + pBox.w > st.x - 16 &&\n        pBox.y < st.y + 16 &&\n        pBox.y + pBox.h > st.y - 16\n      ) {\n        stars.splice(i, 1);\n        starsCollected++;\n        spawnSparkles(st.x, st.y, '#ffd557', 12);\n\n        if (starsCollected >= 10) {\n          starsCollected = 0;\n          if (lives < MAX_LIVES) {\n            lives++;\n            addPopup(player.x + 32, player.y - 74, '+1 LIFE!', '#69f0ae');\n            sfx.lifeUp();\n          } else {\n            score += 100;\n            addPopup(player.x + 32, player.y - 74, '+100 MAX!', '#ffd557');\n            sfx.lifeUp();\n          }\n        } else {\n          addPopup(st.x, st.y - 12, '★ ' + starsCollected + '/10', '#ffd557');\n          sfx.star();\n        }\n      }\n    }\n\n    // Particles & Popups\n    for (let i = particles.length - 1; i >= 0; i--) {\n      const pt = particles[i];\n      pt.x += pt.vx;\n      pt.y += pt.vy;\n      pt.life--;\n      if (pt.life <= 0) particles.splice(i, 1);\n    }\n    for (let i = popups.length - 1; i >= 0; i--) {\n      const pp = popups[i];\n      pp.y -= 0.9;\n      pp.life--;\n      if (pp.life <= 0) popups.splice(i, 1);\n    }\n  }\n\n  // --- Render Loop ---\n  function render() {\n    ctx.save();\n    if (shakeTimer > 0) {\n      const mag = (shakeTimer / 14) * 5;\n      ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);\n    }\n\n    const pal = getSkyPalette();\n    drawEnvironment(pal);\n\n    // Golden Stars\n    const starSpr = Math.floor(frame / 10) % 2 === 0 ? SPR_STAR_A : SPR_STAR_B;\n    for (let i = 0; i < stars.length; i++) {\n      const st = stars[i];\n      ctx.drawImage(starSpr, Math.round(st.x - starSpr.width / 2), Math.round(st.y - starSpr.height / 2));\n    }\n\n    // Obstacles\n    for (let i = 0; i < obstacles.length; i++) {\n      const o = obstacles[i];\n      if (o.type === 'bird') {\n        const bSpr = Math.floor((frame + o.flapOffset) / 9) % 2 === 0 ? SPR_PTERO_UP : SPR_PTERO_DOWN;\n        ctx.drawImage(bSpr, Math.round(o.x), Math.round(o.y));\n      } else {\n        ctx.drawImage(o.spr, Math.round(o.x), Math.round(o.y - o.h + 2));\n      }\n    }\n\n    // Dust & Sparkle Particles\n    for (let i = 0; i < particles.length; i++) {\n      const pt = particles[i];\n      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);\n      px(pt.x, pt.y, pt.size, pt.size, pt.color);\n    }\n    ctx.globalAlpha = 1;\n\n    drawPlayer();\n\n    // Popups\n    ctx.textAlign = 'center';\n    ctx.font = 'bold 14px \"Courier New\", monospace';\n    for (let i = 0; i < popups.length; i++) {\n      const pp = popups[i];\n      ctx.globalAlpha = Math.max(0, pp.life / pp.maxLife);\n      ctx.fillStyle = '#1b1410';\n      ctx.fillText(pp.text, pp.x + 1, pp.y + 1);\n      ctx.fillStyle = pp.color;\n      ctx.fillText(pp.text, pp.x, pp.y);\n    }\n    ctx.globalAlpha = 1;\n    ctx.textAlign = 'left';\n\n    drawHUD(pal);\n    drawOverlay();\n\n    ctx.restore();\n  }\n\n  // Fixed 60 updates/sec so speed is the same on 60Hz / 90Hz / 120Hz screens\n  var lastT = 0, acc = 0;\n  var STEP = 1000 / 60;\n  function loop(t) {\n    if (!lastT) lastT = t || 0;\n    acc += Math.min(100, (t || 0) - lastT);\n    lastT = t || 0;\n    while (acc >= STEP) { update(); acc -= STEP; }\n    render();\n    requestAnimationFrame(loop);\n  }\n\n  requestAnimationFrame(loop);\n})();\n<\/script>\n<\/body>\n<\/html>\n";
+        // Offline / Lag Runner Mini-Game
         const gameCard = document.getElementById("gameCard");
-        const gameFrame = document.getElementById("gameFrame");
+        const canvas = document.getElementById("dinoCanvas");
+        const ctx = canvas.getContext("2d");
+        const gameOverlay = document.getElementById("gameOverlay");
+        const gameMsg = document.getElementById("gameMsg");
+        const scoreVal = document.getElementById("scoreVal");
+        const bestVal = document.getElementById("bestVal");
 
-        // ===== GAME MUSIC =====
-        // Apna gana yahan daalo: online link ("https://.../song.mp3") ya file ka naam ("song.mp3")
-        const RAJ_SONG_URL = "https://raw.githubusercontent.com/astratoonix1/Creator-raj-dev-1/2da190a047a7d5a1587715db2b3a691ff689a503/raj_dev/template/The%20Architect%20in%20Between%20(1).mp3%20-%20usesuno.com.mp3";
+        let running = false;
+        let score = 0;
+        let best = parseInt(localStorage.getItem("raj_dino_best") || "0", 10);
+        bestVal.textContent = best;
 
-        let gameMusic = null;
-        let musicMuted = false;
-        try { musicMuted = localStorage.getItem("raj_music_muted") === "1"; } catch (e) {}
-
-        function refreshMusicBtn() {
-            const b = document.getElementById("musicBtn");
-            if (!b) return;
-            b.style.display = RAJ_SONG_URL ? "" : "none";
-            b.textContent = musicMuted ? "🔇 Music" : "🔊 Music";
-        }
-        refreshMusicBtn();
-
-        function startMusic() {
-            if (!RAJ_SONG_URL) return;
-            if (!gameMusic) {
-                gameMusic = new Audio(RAJ_SONG_URL);
-                gameMusic.loop = true;
-                gameMusic.volume = 0.6;
-            }
-            gameMusic.muted = musicMuted;
-            const p = gameMusic.play();
-            if (p && p.catch) p.catch(() => {});
-        }
-
-        function stopMusic() {
-            if (!gameMusic) return;
-            gameMusic.pause();
-            gameMusic.currentTime = 0;
-        }
-
-        function toggleMusic() {
-            musicMuted = !musicMuted;
-            try { localStorage.setItem("raj_music_muted", musicMuted ? "1" : "0"); } catch (e) {}
-            if (gameMusic) gameMusic.muted = musicMuted;
-            refreshMusicBtn();
-        }
-
-        document.addEventListener("visibilitychange", () => {
-            if (!gameMusic) return;
-            if (document.hidden) gameMusic.pause();
-            else if (gameCard.classList.contains("open")) startMusic();
-        });
-
-        // Browser autoplay block ho to game ke pehle tap par gaana shuru
-        gameFrame.addEventListener("load", () => {
-            try {
-                gameFrame.contentWindow.addEventListener("pointerdown", () => {
-                    if (gameCard.classList.contains("open") && (!gameMusic || gameMusic.paused)) startMusic();
-                });
-            } catch (e) {}
-        });
-
-        function loadGame() {
-            if (!gameFrame.srcdoc) gameFrame.srcdoc = RAJ_RUNNER_HTML;
-        }
-
-        function unloadGame() {
-            gameFrame.removeAttribute("srcdoc");
-            gameFrame.src = "about:blank";
-            stopMusic();
-        }
+        const groundY = 152;
+        const playerObj = { x: 64, y: groundY - 34, w: 28, h: 34, vy: 0, jumping: false };
+        let obstacles = [];
+        let speed = 5.5;
+        let spawnTimer = 0;
+        let animId = null;
 
         function openGame() {
             gameCard.classList.add("open");
-            loadGame();
-            startMusic();
             gameCard.scrollIntoView({ behavior: "smooth", block: "center" });
         }
 
         function toggleGame() {
+            gameCard.classList.toggle("open");
             if (gameCard.classList.contains("open")) {
-                gameCard.classList.remove("open");
-                unloadGame();
+                gameCard.scrollIntoView({ behavior: "smooth", block: "center" });
             } else {
-                openGame();
+                running = false;
+                gameAudio.pause();
+                if (animId) cancelAnimationFrame(animId);
             }
         }
 
-        // Green flash on click for bottom links
-        document.querySelectorAll(".link-item, .footer-links a").forEach(el => {
-            el.addEventListener("pointerdown", () => {
-                el.classList.add("clicked");
-                setTimeout(() => el.classList.remove("clicked"), 900);
-            });
+        function jump() {
+            if (!running) return;
+            if (!playerObj.jumping) {
+                playerObj.vy = -12.2;
+                playerObj.jumping = true;
+            }
+        }
+
+        function startGame(e) {
+            if (e) e.stopPropagation();
+            running = true;
+            score = 0;
+            speed = 5.5;
+            obstacles = [];
+            spawnTimer = 30;
+            playerObj.y = groundY - playerObj.h;
+            playerObj.vy = 0;
+            playerObj.jumping = false;
+            scoreVal.textContent = "0";
+            gameOverlay.classList.add("hidden");
+            if (musicEnabled) {
+                gameAudio.currentTime = 0;
+                gameAudio.play().catch(() => {});
+            }
+            if (animId) cancelAnimationFrame(animId);
+            loop();
+        }
+
+        function loop() {
+            if (!running) return;
+            const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#38bdf8";
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Ground line
+            ctx.strokeStyle = "rgba(255,255,255,0.2)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, groundY);
+            ctx.lineTo(canvas.width, groundY);
+            ctx.stroke();
+
+            // Physics
+            playerObj.vy += 0.65;
+            playerObj.y += playerObj.vy;
+            if (playerObj.y >= groundY - playerObj.h) {
+                playerObj.y = groundY - playerObj.h;
+                playerObj.vy = 0;
+                playerObj.jumping = false;
+            }
+
+            // Draw Runner (stylized neon cube/bot)
+            ctx.fillStyle = accent;
+            ctx.fillRect(playerObj.x, playerObj.y, playerObj.w, playerObj.h);
+            ctx.fillStyle = "#050811";
+            ctx.fillRect(playerObj.x + 17, playerObj.y + 7, 5, 5);
+
+            // Spawn Obstacles
+            spawnTimer--;
+            if (spawnTimer <= 0) {
+                const h = 24 + Math.floor(Math.random() * 22);
+                const w = 16 + Math.floor(Math.random() * 14);
+                obstacles.push({ x: canvas.width + 20, y: groundY - h, w, h });
+                spawnTimer = 55 + Math.floor(Math.random() * 45);
+            }
+
+            // Update & Draw Obstacles
+            ctx.fillStyle = "#f43f5e";
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const o = obstacles[i];
+                o.x -= speed;
+                ctx.fillRect(o.x, o.y, o.w, o.h);
+
+                // Collision
+                if (
+                    playerObj.x < o.x + o.w - 3 &&
+                    playerObj.x + playerObj.w - 3 > o.x &&
+                    playerObj.y < o.y + o.h - 3 &&
+                    playerObj.y + playerObj.h - 3 > o.y
+                ) {
+                    running = false;
+                    gameAudio.pause();
+                    if (score > best) {
+                        best = score;
+                        localStorage.setItem("raj_dino_best", String(best));
+                        bestVal.textContent = best;
+                    }
+                    gameMsg.textContent = "Game Over! Score: " + Math.floor(score / 10);
+                    gameOverlay.classList.remove("hidden");
+                    return;
+                }
+
+                if (o.x + o.w < 0) obstacles.splice(i, 1);
+            }
+
+            score++;
+            if (score % 10 === 0) {
+                scoreVal.textContent = Math.floor(score / 10);
+                speed = Math.min(11, 5.5 + score / 600);
+            }
+
+            animId = requestAnimationFrame(loop);
+        }
+
+        document.getElementById("gameBox").addEventListener("pointerdown", () => {
+            if (running) jump();
+        });
+
+        window.addEventListener("keydown", (e) => {
+            if ((e.code === "Space" || e.code === "ArrowUp") && gameCard.classList.contains("open")) {
+                e.preventDefault();
+                if (!running) startGame();
+                else jump();
+            }
         });
     </script>
 </body>
