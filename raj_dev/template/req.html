@@ -50,7 +50,6 @@
             position: relative;
         }
 
-        /* Animated ambient background */
         .bg-aura {
             position: fixed;
             inset: 0;
@@ -67,7 +66,6 @@
             text-decoration: none;
         }
 
-        /* Top Glass Navbar */
         header {
             position: sticky;
             top: 0;
@@ -145,7 +143,6 @@
             height: 16px;
         }
 
-        /* Main Layout */
         .container {
             max-width: 1000px;
             margin: 0 auto;
@@ -168,7 +165,6 @@
             padding: 18px;
         }
 
-        /* Player Container */
         .player-shell {
             position: relative;
             border-radius: 14px;
@@ -189,7 +185,6 @@
             background: #000;
         }
 
-        /* Custom Quick Control Strip */
         .quick-controls {
             margin-top: 12px;
             display: flex;
@@ -278,7 +273,6 @@
             margin-top: 3px;
         }
 
-        /* Server Lag / Offline Alert */
         .lag-banner {
             display: none;
             margin-top: 12px;
@@ -298,7 +292,6 @@
             display: flex;
         }
 
-        /* Action Buttons */
         .actions-grid {
             margin-top: 16px;
             display: grid;
@@ -363,7 +356,7 @@
             border-color: transparent;
         }
 
-        /* Offline / Buffering Dino Mini-Game Card */
+        /* Raj Runner Pixel Desert Game Card */
         .game-card {
             display: none;
             border-color: var(--accent);
@@ -385,17 +378,25 @@
             justify-content: space-between;
             gap: 10px;
             flex-wrap: wrap;
-            margin-bottom: 12px;
+            margin-bottom: 10px;
         }
 
         .game-stats {
             display: flex;
             align-items: center;
             gap: 10px;
-            font-size: 0.85rem;
+            font-size: 0.82rem;
             font-weight: 700;
             color: var(--accent);
             flex-wrap: wrap;
+        }
+
+        .hud-badge {
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            padding: 4px 9px;
+            border-radius: 8px;
+            color: var(--text);
         }
 
         .canvas-wrap {
@@ -403,15 +404,17 @@
             border-radius: 12px;
             overflow: hidden;
             border: 1px solid var(--border);
-            background: #050811;
+            background: #f4efe6;
             touch-action: manipulation;
             cursor: pointer;
+            user-select: none;
         }
 
-        #dinoCanvas {
+        #rajRunnerCanvas {
             width: 100%;
-            height: 190px;
+            height: 220px;
             display: block;
+            image-rendering: pixelated;
         }
 
         .game-overlay {
@@ -421,16 +424,16 @@
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            background: rgba(5, 8, 17, 0.68);
+            background: rgba(10, 14, 24, 0.62);
             text-align: center;
             padding: 12px;
+            color: #fff;
         }
 
         .game-overlay.hidden {
             display: none;
         }
 
-        /* Info & Channels Grid */
         .grid-2 {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
@@ -469,7 +472,6 @@
             transform: translateX(3px);
         }
 
-        /* Floating Theme Customizer Drawer */
         .drawer-backdrop {
             position: fixed;
             inset: 0;
@@ -585,7 +587,6 @@
             color: var(--accent);
         }
 
-        /* Toast notification */
         .toast {
             position: fixed;
             bottom: 22px;
@@ -614,7 +615,7 @@
 <body class="ambient-on">
     <div class="bg-aura"></div>
 
-    <!-- Background Music Audio for Game -->
+    <!-- Background Music Audio for Raj Runner -->
     <audio id="gameAudio" src="https://raw.githubusercontent.com/astratoonix1/Creator-raj-dev-1/8ceaa1ac430faf7f6cbb25cd016a2eeda48376e4/raj_dev/template/MAP-raj-runnerraj-runner.mp3" loop preload="auto"></audio>
 
     <header>
@@ -632,7 +633,7 @@
                         <rect x="2" y="6" width="20" height="12" rx="4" />
                         <path d="M6 12h4M8 10v4M15 11h.01M18 13h.01" />
                     </svg>
-                    <span>Game</span>
+                    <span>Raj Runner</span>
                 </button>
                 <button class="icon-btn" type="button" onclick="openDrawer()">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -652,7 +653,6 @@
                 <video id="player" src="{{file_url}}" controls playsinline preload="metadata"></video>
             </div>
 
-            <!-- Skip, Speed & Mode Controls -->
             <div class="quick-controls">
                 <div class="ctrl-group">
                     <button class="chip-btn" type="button" onclick="skipVideo(-10)">-10s</button>
@@ -667,10 +667,9 @@
                 </div>
             </div>
 
-            <!-- Lag / Offline Notice -->
             <div class="lag-banner" id="lagBanner">
-                <span>Server busy or video not playing in your browser? Open in Chrome, use VLC, or play the mini-game while you wait!</span>
-                <button class="chip-btn active" type="button" onclick="openGame()">Play Runner Game</button>
+                <span>Server busy or video not playing in your browser? Open in Chrome, use VLC, or play Raj Runner while you wait!</span>
+                <button class="chip-btn active" type="button" onclick="openGame()">Play Raj Runner</button>
             </div>
 
             <div class="meta-row">
@@ -680,7 +679,6 @@
                 </div>
             </div>
 
-            <!-- Action Buttons -->
             <div class="actions-grid">
                 <a class="btn btn-accent" href="{{file_url}}" download="{{file_name}}">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -732,25 +730,28 @@
             </div>
         </section>
 
-        <!-- Built-in Offline / Buffering Runner Game -->
+        <!-- Original Raj Runner Pixel Desert Game -->
         <section class="card game-card" id="gameCard">
             <div class="game-head">
                 <div>
-                    <h2 style="margin-bottom: 2px;">Raj Runner (Offline / Lag Game)</h2>
-                    <div style="font-size: 0.8rem; color: var(--muted);">Tap anywhere on the game or press Spacebar to jump</div>
+                    <h2 style="margin-bottom: 2px;">Raj Runner</h2>
+                    <div style="font-size: 0.78rem; color: var(--muted);">Tap screen or press Space to jump • 10 Stars = +1 Life (Max 15) • Day/Night every 500 pts</div>
                 </div>
                 <div class="game-stats">
-                    <span>Score: <b id="scoreVal">0</b></span>
-                    <span>Best: <b id="bestVal">0</b></span>
+                    <span class="hud-badge">❤️ <b id="livesVal">3</b></span>
+                    <span class="hud-badge">⭐ <b id="starsVal">0</b>/10</span>
+                    <span class="hud-badge">Score: <b id="scoreVal">0</b></span>
+                    <span class="hud-badge">HI: <b id="bestVal">0</b></span>
                     <button class="chip-btn active" type="button" id="musicBtn" onclick="toggleMusic()">Music: ON</button>
                     <button class="chip-btn" type="button" onclick="toggleGame()">Close</button>
                 </div>
             </div>
             <div class="canvas-wrap" id="gameBox">
-                <canvas id="dinoCanvas" width="760" height="190"></canvas>
+                <canvas id="rajRunnerCanvas" width="800" height="220"></canvas>
                 <div class="game-overlay" id="gameOverlay">
-                    <div style="font-weight: 800; font-size: 1.05rem; margin-bottom: 6px;" id="gameMsg">Ready to Run?</div>
-                    <button class="btn btn-accent" type="button" onclick="startGame(event)" style="padding: 9px 18px;">Start / Jump</button>
+                    <div style="font-weight: 800; font-size: 1.15rem; margin-bottom: 6px;" id="gameMsg">RAJ RUNNER</div>
+                    <div style="font-size: 0.82rem; opacity: 0.85; margin-bottom: 12px;" id="gameSub">Tap anywhere or press Space to start</div>
+                    <button class="btn btn-accent" type="button" onclick="startGame(event)" style="padding: 9px 20px;">Play Now</button>
                 </div>
             </div>
         </section>
@@ -875,7 +876,7 @@
             musicBtn.classList.toggle("active", musicEnabled);
             if (!musicEnabled) {
                 gameAudio.pause();
-            } else if (running) {
+            } else if (rrRunning) {
                 gameAudio.play().catch(() => {});
             }
         }
@@ -901,13 +902,12 @@
             document.getElementById("theaterBtn").classList.toggle("active");
         }
 
-        // Open current page directly in Google Chrome (Android + iOS support)
+        // Open current page directly in Google Chrome
         function openInChrome() {
             const url = window.location.href;
             const cleanUrl = url.replace(/^https?:\/\//, "");
             const scheme = url.startsWith("https") ? "https" : "http";
             const ua = navigator.userAgent || "";
-
             if (/iPhone|iPad|iPod/i.test(ua)) {
                 window.location.href = (scheme === "https" ? "googlechromes://" : "googlechrome://") + cleanUrl;
             } else {
@@ -923,7 +923,6 @@
                 showToast("Stream URL not available");
                 return;
             }
-
             function fallbackCopy(text) {
                 const tempInput = document.createElement("textarea");
                 tempInput.value = text;
@@ -934,15 +933,10 @@
                 tempInput.select();
                 tempInput.setSelectionRange(0, 99999);
                 let ok = false;
-                try {
-                    ok = document.execCommand("copy");
-                } catch (err) {
-                    ok = false;
-                }
+                try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
                 document.body.removeChild(tempInput);
                 showToast(ok ? "Stream link copied!" : "Copy failed — tap Open in Chrome");
             }
-
             if (navigator.clipboard && window.isSecureContext) {
                 navigator.clipboard.writeText(rawUrl)
                     .then(() => showToast("Stream link copied!"))
@@ -958,32 +952,28 @@
             netText.textContent = "Buffering...";
             lagBanner.classList.add("show");
         });
-
         video.addEventListener("playing", () => {
             netDot.classList.remove("warn");
             netText.textContent = "Playing";
             lagBanner.classList.remove("show");
         });
-
         video.addEventListener("error", () => {
             netDot.classList.add("warn");
             netText.textContent = "Use Chrome / VLC";
             lagBanner.classList.add("show");
         });
-
         window.addEventListener("offline", () => {
             netDot.classList.add("warn");
             netText.textContent = "Offline Mode";
             lagBanner.classList.add("show");
             openGame();
         });
-
         window.addEventListener("online", () => {
             netDot.classList.remove("warn");
             netText.textContent = "Back Online";
         });
 
-        // Theme Customizer Logic
+        // Theme Customizer
         function hexToRgba(hex, alpha) {
             const h = hex.replace("#", "");
             const r = parseInt(h.substring(0, 2), 16) || 56;
@@ -991,14 +981,12 @@
             const b = parseInt(h.substring(4, 6), 16) || 248;
             return `rgba(${r}, ${g}, ${b}, ${alpha})`;
         }
-
         function setAccent(color) {
             document.documentElement.style.setProperty("--accent", color);
             document.documentElement.style.setProperty("--accent-glow", hexToRgba(color, 0.35));
             document.getElementById("colorPicker").value = color;
             localStorage.setItem("raj_accent", color);
         }
-
         function setBgTheme(mode) {
             document.body.classList.remove("theme-oled", "theme-midnight");
             if (mode === "oled") document.body.classList.add("theme-oled");
@@ -1006,12 +994,10 @@
             localStorage.setItem("raj_bg_theme", mode);
             showToast("Theme updated");
         }
-
         function toggleAmbient(on) {
             document.body.classList.toggle("ambient-on", on);
             localStorage.setItem("raj_ambient", on ? "1" : "0");
         }
-
         function resetTheme() {
             localStorage.removeItem("raj_accent");
             localStorage.removeItem("raj_bg_theme");
@@ -1022,18 +1008,14 @@
             toggleAmbient(true);
             showToast("Default theme restored");
         }
-
         function openDrawer() {
             document.getElementById("drawerBackdrop").classList.add("open");
             document.getElementById("customizerDrawer").classList.add("open");
         }
-
         function closeDrawer() {
             document.getElementById("drawerBackdrop").classList.remove("open");
             document.getElementById("customizerDrawer").classList.remove("open");
         }
-
-        // Load saved theme
         (function initTheme() {
             const savedAccent = localStorage.getItem("raj_accent");
             if (savedAccent) setAccent(savedAccent);
@@ -1046,26 +1028,72 @@
             }
         })();
 
-        // Offline / Lag Runner Mini-Game
+        // ============================================================
+        // RAJ RUNNER — Pixel Desert Endless Runner (Black Cap + Jacket,
+        // Cacti, Pterodactyls >300, Day/Night every 500, Stars -> Lives)
+        // ============================================================
         const gameCard = document.getElementById("gameCard");
-        const canvas = document.getElementById("dinoCanvas");
+        const canvas = document.getElementById("rajRunnerCanvas");
         const ctx = canvas.getContext("2d");
         const gameOverlay = document.getElementById("gameOverlay");
         const gameMsg = document.getElementById("gameMsg");
+        const gameSub = document.getElementById("gameSub");
         const scoreVal = document.getElementById("scoreVal");
         const bestVal = document.getElementById("bestVal");
+        const livesVal = document.getElementById("livesVal");
+        const starsVal = document.getElementById("starsVal");
 
-        let running = false;
-        let score = 0;
-        let best = parseInt(localStorage.getItem("raj_dino_best") || "0", 10);
-        bestVal.textContent = best;
+        // 8-bit WebAudio SFX
+        let audioCtx = null;
+        function playBeep(freq, dur, type = "square", vol = 0.08) {
+            if (!musicEnabled) return;
+            try {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.value = freq;
+                gain.gain.value = vol;
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + dur);
+            } catch (e) {}
+        }
 
-        const groundY = 152;
-        const playerObj = { x: 64, y: groundY - 34, w: 28, h: 34, vy: 0, jumping: false };
-        let obstacles = [];
-        let speed = 5.5;
-        let spawnTimer = 0;
+        let rrRunning = false;
+        let rrFrame = 0;
+        let rrScore = 0;
+        let rrBest = parseInt(localStorage.getItem("raj_runner_hi") || "0", 10);
+        let rrLives = 3;
+        const MAX_LIVES = 15;
+        let rrStars = 0;
+        let rrSpeed = 6;
+        let invulnTimer = 0;
         let animId = null;
+
+        bestVal.textContent = rrBest;
+
+        const GROUND_Y = 182;
+        const runner = {
+            x: 68,
+            y: GROUND_Y - 44,
+            w: 28,
+            h: 44,
+            vy: 0,
+            jumping: false
+        };
+
+        let obstacles = [];
+        let stars = [];
+        let clouds = [
+            { x: 140, y: 38, w: 46 },
+            { x: 420, y: 54, w: 58 },
+            { x: 690, y: 32, w: 40 }
+        ];
+        let groundOffset = 0;
+        let obsTimer = 45;
+        let starTimer = 110;
 
         function openGame() {
             gameCard.classList.add("open");
@@ -1077,124 +1105,293 @@
             if (gameCard.classList.contains("open")) {
                 gameCard.scrollIntoView({ behavior: "smooth", block: "center" });
             } else {
-                running = false;
+                rrRunning = false;
                 gameAudio.pause();
                 if (animId) cancelAnimationFrame(animId);
             }
         }
 
         function jump() {
-            if (!running) return;
-            if (!playerObj.jumping) {
-                playerObj.vy = -12.2;
-                playerObj.jumping = true;
+            if (!rrRunning) return;
+            if (!runner.jumping) {
+                runner.vy = -13.2;
+                runner.jumping = true;
+                playBeep(520, 0.08, "square", 0.06);
             }
         }
 
         function startGame(e) {
             if (e) e.stopPropagation();
-            running = true;
-            score = 0;
-            speed = 5.5;
+            rrRunning = true;
+            rrFrame = 0;
+            rrScore = 0;
+            rrLives = 3;
+            rrStars = 0;
+            rrSpeed = 6;
+            invulnTimer = 0;
             obstacles = [];
-            spawnTimer = 30;
-            playerObj.y = groundY - playerObj.h;
-            playerObj.vy = 0;
-            playerObj.jumping = false;
+            stars = [];
+            obsTimer = 45;
+            starTimer = 110;
+            runner.y = GROUND_Y - runner.h;
+            runner.vy = 0;
+            runner.jumping = false;
+
             scoreVal.textContent = "0";
+            livesVal.textContent = String(rrLives);
+            starsVal.textContent = "0";
             gameOverlay.classList.add("hidden");
+
             if (musicEnabled) {
                 gameAudio.currentTime = 0;
                 gameAudio.play().catch(() => {});
             }
             if (animId) cancelAnimationFrame(animId);
-            loop();
+            rrLoop();
         }
 
-        function loop() {
-            if (!running) return;
-            const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#38bdf8";
+        // Draw Pixel-Art Runner (Black Cap + Dark Jacket)
+        function drawRunner(isNight) {
+            if (invulnTimer > 0 && Math.floor(invulnTimer / 4) % 2 === 0) return;
+            const x = Math.round(runner.x);
+            const y = Math.round(runner.y);
+            const legStep = runner.jumping ? 0 : (Math.floor(rrFrame / 6) % 2);
 
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            // Black Cap
+            ctx.fillStyle = "#111827";
+            ctx.fillRect(x + 4, y, 18, 6);
+            ctx.fillRect(x + 14, y + 4, 13, 3); // cap brim
 
-            // Ground line
-            ctx.strokeStyle = "rgba(255,255,255,0.2)";
-            ctx.lineWidth = 2;
+            // Face / Skin
+            ctx.fillStyle = "#f1c27d";
+            ctx.fillRect(x + 6, y + 6, 14, 10);
+            // Eye
+            ctx.fillStyle = "#111";
+            ctx.fillRect(x + 16, y + 9, 2, 2);
+
+            // Dark Jacket (Torso)
+            ctx.fillStyle = "#1e293b";
+            ctx.fillRect(x + 3, y + 16, 20, 16);
+            // Jacket zipper / inner shirt
+            ctx.fillStyle = isNight ? "#38bdf8" : "#64748b";
+            ctx.fillRect(x + 12, y + 17, 3, 14);
+
+            // Arms
+            ctx.fillStyle = "#0f172a";
+            ctx.fillRect(x + (legStep ? 18 : 1), y + 18, 5, 10);
+
+            // Pants & Animated Legs
+            ctx.fillStyle = "#0f172a";
+            if (runner.jumping) {
+                ctx.fillRect(x + 6, y + 32, 6, 10);
+                ctx.fillRect(x + 15, y + 30, 6, 10);
+            } else if (legStep === 0) {
+                ctx.fillRect(x + 6, y + 32, 6, 12);
+                ctx.fillRect(x + 15, y + 32, 6, 7);
+            } else {
+                ctx.fillRect(x + 6, y + 32, 6, 7);
+                ctx.fillRect(x + 15, y + 32, 6, 12);
+            }
+        }
+
+        function drawCactus(o, isNight) {
+            ctx.fillStyle = isNight ? "#4ade80" : "#2f6f3e";
+            const x = Math.round(o.x);
+            const y = Math.round(o.y);
+            // Main trunk
+            ctx.fillRect(x + 6, y, 8, o.h);
+            // Left arm
+            ctx.fillRect(x, y + 8, 6, 4);
+            ctx.fillRect(x, y + 4, 4, 8);
+            // Right arm
+            ctx.fillRect(x + 14, y + 12, 6, 4);
+            ctx.fillRect(x + 16, y + 6, 4, 10);
+        }
+
+        function drawPterodactyl(o, isNight) {
+            ctx.fillStyle = isNight ? "#f87171" : "#475569";
+            const x = Math.round(o.x);
+            const y = Math.round(o.y);
+            const flap = Math.floor(rrFrame / 8) % 2;
+            // Body & beak
+            ctx.fillRect(x, y + 8, 12, 4);
+            ctx.fillRect(x + 10, y + 6, 18, 8);
+            // Wings
+            if (flap === 0) {
+                ctx.fillRect(x + 14, y, 10, 8);
+            } else {
+                ctx.fillRect(x + 14, y + 14, 10, 8);
+            }
+        }
+
+        function drawStar(s) {
+            const x = Math.round(s.x);
+            const y = Math.round(s.y);
+            ctx.fillStyle = "#facc15";
+            ctx.fillRect(x + 6, y, 4, 16);
+            ctx.fillRect(x, y + 6, 16, 4);
+            ctx.fillRect(x + 3, y + 3, 10, 10);
+            ctx.fillStyle = "#fef9c3";
+            ctx.fillRect(x + 6, y + 6, 4, 4);
+        }
+
+        function rrLoop() {
+            if (!rrRunning) return;
+            rrFrame++;
+            if (invulnTimer > 0) invulnTimer--;
+
+            const points = Math.floor(rrScore / 6);
+            const isNight = Math.floor(points / 500) % 2 === 1;
+
+            // Sky background (Day/Night cycle every 500 pts)
+            ctx.fillStyle = isNight ? "#0f172a" : "#f4efe6";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Moon or Sun
+            ctx.fillStyle = isNight ? "#e2e8f0" : "#f59e0b";
             ctx.beginPath();
-            ctx.moveTo(0, groundY);
-            ctx.lineTo(canvas.width, groundY);
-            ctx.stroke();
+            ctx.arc(canvas.width - 70, 42, isNight ? 13 : 16, 0, Math.PI * 2);
+            ctx.fill();
 
-            // Physics
-            playerObj.vy += 0.65;
-            playerObj.y += playerObj.vy;
-            if (playerObj.y >= groundY - playerObj.h) {
-                playerObj.y = groundY - playerObj.h;
-                playerObj.vy = 0;
-                playerObj.jumping = false;
+            // Clouds
+            ctx.fillStyle = isNight ? "rgba(148,163,184,0.22)" : "rgba(100,116,139,0.22)";
+            clouds.forEach(c => {
+                c.x -= rrSpeed * 0.25;
+                if (c.x + c.w < 0) c.x = canvas.width + 40;
+                ctx.fillRect(c.x, c.y, c.w, 10);
+                ctx.fillRect(c.x + 8, c.y - 6, c.w - 16, 8);
+            });
+
+            // Desert Ground
+            ctx.fillStyle = isNight ? "#334155" : "#d6c7ae";
+            ctx.fillRect(0, GROUND_Y, canvas.width, canvas.height - GROUND_Y);
+            ctx.fillStyle = isNight ? "#64748b" : "#9c8b70";
+            ctx.fillRect(0, GROUND_Y, canvas.width, 3);
+
+            // Ground pebbles
+            groundOffset = (groundOffset + rrSpeed) % 40;
+            for (let gx = -groundOffset; gx < canvas.width; gx += 40) {
+                ctx.fillRect(gx, GROUND_Y + 12, 8, 2);
+                ctx.fillRect(gx + 20, GROUND_Y + 22, 5, 2);
             }
 
-            // Draw Runner (stylized neon cube/bot)
-            ctx.fillStyle = accent;
-            ctx.fillRect(playerObj.x, playerObj.y, playerObj.w, playerObj.h);
-            ctx.fillStyle = "#050811";
-            ctx.fillRect(playerObj.x + 17, playerObj.y + 7, 5, 5);
+            // Runner Physics
+            runner.vy += 0.68;
+            runner.y += runner.vy;
+            if (runner.y >= GROUND_Y - runner.h) {
+                runner.y = GROUND_Y - runner.h;
+                runner.vy = 0;
+                runner.jumping = false;
+            }
 
-            // Spawn Obstacles
-            spawnTimer--;
-            if (spawnTimer <= 0) {
-                const h = 24 + Math.floor(Math.random() * 22);
-                const w = 16 + Math.floor(Math.random() * 14);
-                obstacles.push({ x: canvas.width + 20, y: groundY - h, w, h });
-                spawnTimer = 55 + Math.floor(Math.random() * 45);
+            // Spawn Obstacles (Cacti, and Pterodactyls after 300 pts)
+            obsTimer--;
+            if (obsTimer <= 0) {
+                if (points >= 300 && Math.random() < 0.35) {
+                    const flyY = Math.random() < 0.5 ? GROUND_Y - 58 : GROUND_Y - 36;
+                    obstacles.push({ type: "ptero", x: canvas.width + 20, y: flyY, w: 28, h: 20 });
+                } else {
+                    const h = 30 + Math.floor(Math.random() * 14);
+                    obstacles.push({ type: "cactus", x: canvas.width + 20, y: GROUND_Y - h, w: 20, h });
+                }
+                obsTimer = Math.max(42, 78 - Math.floor(rrSpeed * 2.5)) + Math.floor(Math.random() * 32);
+            }
+
+            // Spawn Widely Spaced Stars
+            starTimer--;
+            if (starTimer <= 0) {
+                const sy = GROUND_Y - 58 - Math.floor(Math.random() * 32);
+                stars.push({ x: canvas.width + 20, y: sy, w: 16, h: 16 });
+                starTimer = 140 + Math.floor(Math.random() * 90);
+            }
+
+            // Update & Draw Stars
+            for (let i = stars.length - 1; i >= 0; i--) {
+                const s = stars[i];
+                s.x -= rrSpeed;
+                drawStar(s);
+                if (
+                    runner.x < s.x + s.w &&
+                    runner.x + runner.w > s.x &&
+                    runner.y < s.y + s.h &&
+                    runner.y + runner.h > s.y
+                ) {
+                    stars.splice(i, 1);
+                    rrStars++;
+                    playBeep(880, 0.09, "triangle", 0.09);
+                    if (rrStars >= 10) {
+                        rrStars = 0;
+                        if (rrLives < MAX_LIVES) {
+                            rrLives++;
+                            livesVal.textContent = String(rrLives);
+                            showToast("+1 Extra Life!");
+                            playBeep(1100, 0.16, "square", 0.08);
+                        }
+                    }
+                    starsVal.textContent = String(rrStars);
+                    continue;
+                }
+                if (s.x + s.w < 0) stars.splice(i, 1);
             }
 
             // Update & Draw Obstacles
-            ctx.fillStyle = "#f43f5e";
             for (let i = obstacles.length - 1; i >= 0; i--) {
                 const o = obstacles[i];
-                o.x -= speed;
-                ctx.fillRect(o.x, o.y, o.w, o.h);
+                o.x -= rrSpeed;
+                if (o.type === "ptero") drawPterodactyl(o, isNight);
+                else drawCactus(o, isNight);
 
-                // Collision
                 if (
-                    playerObj.x < o.x + o.w - 3 &&
-                    playerObj.x + playerObj.w - 3 > o.x &&
-                    playerObj.y < o.y + o.h - 3 &&
-                    playerObj.y + playerObj.h - 3 > o.y
+                    invulnTimer === 0 &&
+                    runner.x + 4 < o.x + o.w - 3 &&
+                    runner.x + runner.w - 4 > o.x + 3 &&
+                    runner.y + 4 < o.y + o.h - 3 &&
+                    runner.y + runner.h - 2 > o.y + 3
                 ) {
-                    running = false;
-                    gameAudio.pause();
-                    if (score > best) {
-                        best = score;
-                        localStorage.setItem("raj_dino_best", String(best));
-                        bestVal.textContent = best;
+                    rrLives--;
+                    livesVal.textContent = String(rrLives);
+                    playBeep(180, 0.2, "sawtooth", 0.1);
+                    if (rrLives <= 0) {
+                        rrRunning = false;
+                        gameAudio.pause();
+                        if (points > rrBest) {
+                            rrBest = points;
+                            localStorage.setItem("raj_runner_hi", String(rrBest));
+                            bestVal.textContent = rrBest;
+                        }
+                        gameMsg.textContent = "GAME OVER — Score: " + points;
+                        gameSub.textContent = "High Score: " + rrBest;
+                        gameOverlay.classList.remove("hidden");
+                        return;
+                    } else {
+                        invulnTimer = 60;
+                        obstacles.splice(i, 1);
+                        continue;
                     }
-                    gameMsg.textContent = "Game Over! Score: " + Math.floor(score / 10);
-                    gameOverlay.classList.remove("hidden");
-                    return;
                 }
 
-                if (o.x + o.w < 0) obstacles.splice(i, 1);
+                if (o.x + o.w < -20) obstacles.splice(i, 1);
             }
 
-            score++;
-            if (score % 10 === 0) {
-                scoreVal.textContent = Math.floor(score / 10);
-                speed = Math.min(11, 5.5 + score / 600);
+            drawRunner(isNight);
+
+            rrScore++;
+            if (rrScore % 6 === 0) {
+                scoreVal.textContent = points;
+                rrSpeed = Math.min(12, 6 + points / 250);
             }
 
-            animId = requestAnimationFrame(loop);
+            animId = requestAnimationFrame(rrLoop);
         }
 
         document.getElementById("gameBox").addEventListener("pointerdown", () => {
-            if (running) jump();
+            if (rrRunning) jump();
         });
 
         window.addEventListener("keydown", (e) => {
             if ((e.code === "Space" || e.code === "ArrowUp") && gameCard.classList.contains("open")) {
                 e.preventDefault();
-                if (!running) startGame();
+                if (!rrRunning) startGame();
                 else jump();
             }
         });
