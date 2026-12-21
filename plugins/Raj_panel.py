@@ -36,6 +36,10 @@
 #       to a user right after the bot delivers a movie file.
 #   14. Stream/download link = premium only when PREMIUM_STREAM_MODE is set
 #       (hard check, so old buttons of free users stop working too).
+#   17. Auto-delete that survives restarts: files sent in PM and search results in
+#       groups are saved in the DB and deleted when DELETE_TIME is over.
+#   18. Files sent in PM are protected (no forward / save) for free users;
+#       premium users and admins can forward.
 #   16. Time words for /add_premium and /add_redeem are forgiving: 1d, 1day, 1days,
 #       1 day, 1h, 1hour, 1min, 1month, 1year ... all work.
 #   15. /raj -> Switches (live ON/OFF of bot-wide features, saved in the DB, works
@@ -49,6 +53,7 @@
 #    RAJ_FLOOD_BLOCK   = 60   seconds the spammer is ignored
 #    RAJ_INACTIVE_DAYS = 30   days without activity = inactive
 #    RAJ_POSTER_SOURCE = tmdb | imdb   poster for search results (tmdb)
+#    RAJ_PROTECT_FREE = 1 | 0          free users cannot forward PM files (1)
 #    RAJ_OFF_NOTICE = 1 | 0            OFF group: tell users to contact owner (1)
 #    RAJ_OFF_PRICE_INR = 95            rupee price shown next to $1
 #    RAJ_OWNER_USERNAME = raj_dev_01   username shown in that notice
@@ -430,6 +435,10 @@ async def _loop():
             await _tick(n)
         except Exception as e:
             logger.error(f"Raj panel: background task error: {e}")
+        try:
+            await _delete_due()
+        except Exception as e:
+            logger.error(f"Raj panel: delete queue error: {e}")
         n += 1
 
 
@@ -760,6 +769,7 @@ SWITCHES = [
     ("RAJ_OFF_NOTICE", "OFF-group notice", "own"),
     ("RAJ_COLOR_BUTTONS", "Colour buttons", "own"),
     ("RAJ_TMDB_SEARCH", "TMDB poster (search)", "own"),
+    ("RAJ_PROTECT_FREE", "Free: no forward (PM)", "own"),
     ("PM_SEARCH", "PM search", "db"),
     ("MOVIE_UPDATE", "Update channel post", "db"),
     ("TMDB_POSTER", "TMDB poster (channel)", "info"),
@@ -803,7 +813,7 @@ def _set_info_flag(name, value):
 
 
 def _set_own_flag(name, value):
-    global REACT_ON, OFF_NOTICE, COLOR_BTNS, POSTER_SOURCE
+    global REACT_ON, OFF_NOTICE, COLOR_BTNS, POSTER_SOURCE, PROTECT_FREE
     if name == "RAJ_REACT":
         REACT_ON = value
         if value:
@@ -814,6 +824,8 @@ def _set_own_flag(name, value):
         COLOR_BTNS = value
     elif name == "RAJ_TMDB_SEARCH":
         POSTER_SOURCE = "tmdb" if value else "imdb"
+    elif name == "RAJ_PROTECT_FREE":
+        PROTECT_FREE = value
 
 
 async def _get_switch(name, kind):
@@ -822,7 +834,7 @@ async def _get_switch(name, kind):
         return bool(getattr(_i, name, False))
     if kind == "own":
         return {"RAJ_REACT": REACT_ON, "RAJ_OFF_NOTICE": OFF_NOTICE, "RAJ_COLOR_BUTTONS": COLOR_BTNS,
-                "RAJ_TMDB_SEARCH": POSTER_SOURCE == "tmdb"}[name]
+                "RAJ_TMDB_SEARCH": POSTER_SOURCE == "tmdb", "RAJ_PROTECT_FREE": PROTECT_FREE}[name]
     if name == "PM_SEARCH":
         return bool(await db.pm_search_status(_bot_id()))
     return bool(await db.movie_update_status(_bot_id()))
@@ -1763,16 +1775,77 @@ async def _send_all_promos(client, user_id):
         logger.debug(f"Raj panel: promos failed: {e}")
 
 
+PROTECT_FREE = os.environ.get("RAJ_PROTECT_FREE", "1").strip() not in ("0", "false", "False", "no")
+_DEL_FAST = 25
+
+
+def _delete_secs():
+    try:
+        import info as _i
+        return int(getattr(_i, "DELETE_TIME", 900))
+    except Exception:
+        return 900
+
+
+def _del_col():
+    return db.db["raj_deletes"]
+
+
+async def _schedule_delete(chat_id, message_id, secs=None):
+    """Remember a message to delete later. Stored in the DB, so a restart does not lose it."""
+    if not message_id:
+        return
+    try:
+        await _del_col().insert_one({"chat": chat_id, "mid": message_id, "at": time.time() + (secs or _delete_secs())})
+    except Exception as e:
+        logger.debug(f"Raj panel: schedule delete failed: {e}")
+
+
+async def _delete_due():
+    if CLIENT is None:
+        return
+    due = [d async for d in _del_col().find({"at": {"$lte": time.time()}}).limit(60)]
+    for d in due:
+        try:
+            await CLIENT.delete_messages(d["chat"], d["mid"])
+        except FloodWait as e:
+            await asyncio.sleep(min(e.value, 10))
+            continue
+        except Exception:
+            pass    # already deleted / cannot delete: drop it from the queue anyway
+        await _del_col().delete_one({"_id": d["_id"]})
+
+
+def _is_results_markup(markup):
+    try:
+        for row in markup.inline_keyboard:
+            for b in row:
+                if str(getattr(b, "callback_data", "") or "").startswith(("qualities#", "sendfiles#", "file#")):
+                    return True
+    except Exception:
+        pass
+    return False
+
+
 def _install_promo_patch():
     orig = getattr(Client, "send_cached_media", None)
     if orig is None or getattr(orig, "_raj_promo", False):
         return
 
     async def send_cached_media(self, chat_id, *a, **kw):
+        user_chat = isinstance(chat_id, int) and chat_id > 0
+        if user_chat and PROTECT_FREE:
+            try:
+                premium = chat_id in ADMINS or await db.has_premium_access(chat_id)
+                kw["protect_content"] = not premium     # free: no forward/save, premium: can forward
+            except Exception as e:
+                logger.debug(f"Raj panel: protect check failed: {e}")
         res = await orig(self, chat_id, *a, **kw)
         try:
             # only real user chats (positive id), never log/bin channels
-            if isinstance(chat_id, int) and chat_id > 0:
+            if user_chat:
+                _ensure_tasks(self)
+                asyncio.create_task(_schedule_delete(chat_id, getattr(res, "id", None)))
                 now = time.time()
                 if now - _promo_last.get(chat_id, 0) > PROMO_COOLDOWN:
                     _promo_last[chat_id] = now
@@ -1785,6 +1858,27 @@ def _install_promo_patch():
 
     send_cached_media._raj_promo = True
     Client.send_cached_media = send_cached_media
+
+    # group search results (photo or text) + the user's search message
+    for meth in ("send_photo", "send_message"):
+        o = getattr(Client, meth, None)
+        if o is None or getattr(o, "_raj_del", False):
+            continue
+
+        def make(o):
+            async def sender(self, chat_id, *a, **kw):
+                res = await o(self, chat_id, *a, **kw)
+                try:
+                    if isinstance(chat_id, int) and chat_id < 0 and _is_results_markup(kw.get("reply_markup")):
+                        if (await get_settings(chat_id)).get("auto_delete", True):
+                            asyncio.create_task(_schedule_delete(chat_id, getattr(res, "id", None)))
+                            asyncio.create_task(_schedule_delete(chat_id, kw.get("reply_to_message_id")))
+                except Exception:
+                    pass
+                return res
+            sender._raj_del = True
+            return sender
+        setattr(Client, meth, make(o))
 
 
 _install_promo_patch()
