@@ -40,6 +40,8 @@
 #       groups are saved in the DB and deleted when DELETE_TIME is over.
 #   18. Files sent in PM are protected (no forward / save) for free users;
 #       premium users and admins can forward.
+#   19. Live activity log: every search, file sent, blocked stream, error ... is
+#       printed in the console log AND sent to your PM in batches (switch in /raj).
 #   16. Time words for /add_premium and /add_redeem are forgiving: 1d, 1day, 1days,
 #       1 day, 1h, 1hour, 1min, 1month, 1year ... all work.
 #   15. /raj -> Switches (live ON/OFF of bot-wide features, saved in the DB, works
@@ -53,6 +55,9 @@
 #    RAJ_FLOOD_BLOCK   = 60   seconds the spammer is ignored
 #    RAJ_INACTIVE_DAYS = 30   days without activity = inactive
 #    RAJ_POSTER_SOURCE = tmdb | imdb   poster for search results (tmdb)
+#    RAJ_ACTIVITY_LOG = 1 | 0          live log in PM + console (1)
+#    RAJ_LOG_HIDE_NAMES = 1 | 0        movie/file names shown as 'astratoonix' in log (1)
+#    RAJ_LOG_CHAT = <chat id>          where the live log goes (first ADMIN)
 #    RAJ_PROTECT_FREE = 1 | 0          free users cannot forward PM files (1)
 #    RAJ_OFF_NOTICE = 1 | 0            OFF group: tell users to contact owner (1)
 #    RAJ_OFF_PRICE_INR = 95            rupee price shown next to $1
@@ -439,6 +444,10 @@ async def _loop():
             await _delete_due()
         except Exception as e:
             logger.error(f"Raj panel: delete queue error: {e}")
+        try:
+            await _flush_alog()
+        except Exception as e:
+            logger.warning(f"Raj panel: activity log flush failed: {e}")
         n += 1
 
 
@@ -770,6 +779,7 @@ SWITCHES = [
     ("RAJ_COLOR_BUTTONS", "Colour buttons", "own"),
     ("RAJ_TMDB_SEARCH", "TMDB poster (search)", "own"),
     ("RAJ_PROTECT_FREE", "Free: no forward (PM)", "own"),
+    ("RAJ_ACTIVITY_LOG", "Live activity log", "own"),
     ("PM_SEARCH", "PM search", "db"),
     ("MOVIE_UPDATE", "Update channel post", "db"),
     ("TMDB_POSTER", "TMDB poster (channel)", "info"),
@@ -813,7 +823,7 @@ def _set_info_flag(name, value):
 
 
 def _set_own_flag(name, value):
-    global REACT_ON, OFF_NOTICE, COLOR_BTNS, POSTER_SOURCE, PROTECT_FREE
+    global REACT_ON, OFF_NOTICE, COLOR_BTNS, POSTER_SOURCE, PROTECT_FREE, ACTIVITY_LOG
     if name == "RAJ_REACT":
         REACT_ON = value
         if value:
@@ -826,6 +836,8 @@ def _set_own_flag(name, value):
         POSTER_SOURCE = "tmdb" if value else "imdb"
     elif name == "RAJ_PROTECT_FREE":
         PROTECT_FREE = value
+    elif name == "RAJ_ACTIVITY_LOG":
+        ACTIVITY_LOG = value
 
 
 async def _get_switch(name, kind):
@@ -834,7 +846,7 @@ async def _get_switch(name, kind):
         return bool(getattr(_i, name, False))
     if kind == "own":
         return {"RAJ_REACT": REACT_ON, "RAJ_OFF_NOTICE": OFF_NOTICE, "RAJ_COLOR_BUTTONS": COLOR_BTNS,
-                "RAJ_TMDB_SEARCH": POSTER_SOURCE == "tmdb", "RAJ_PROTECT_FREE": PROTECT_FREE}[name]
+                "RAJ_TMDB_SEARCH": POSTER_SOURCE == "tmdb", "RAJ_PROTECT_FREE": PROTECT_FREE, "RAJ_ACTIVITY_LOG": ACTIVITY_LOG}[name]
     if name == "PM_SEARCH":
         return bool(await db.pm_search_status(_bot_id()))
     return bool(await db.movie_update_status(_bot_id()))
@@ -1557,6 +1569,7 @@ def _late_poster_patch():
         _install_poster_patch()
         _install_react_patch()
         _install_seconds_patch()
+        _install_activity_patch()
 
 
 _install_poster_patch()
@@ -1843,6 +1856,7 @@ def _install_promo_patch():
             # only real user chats (positive id), never log/bin channels
             if user_chat:
                 _ensure_tasks(self)
+                _alog(f"📤 FILE → <code>{chat_id}</code> {_file_name(res)}" + (" 🔓" if kw.get("protect_content") is False else " 🔒"))
                 asyncio.create_task(_schedule_delete(chat_id, getattr(res, "id", None)))
                 now = time.time()
                 if now - _promo_last.get(chat_id, 0) > PROMO_COOLDOWN:
@@ -1936,6 +1950,7 @@ async def premium_stream_gate(client, query):
             return
     except Exception as e:
         logger.warning(f"Raj panel: premium check failed: {e}")
+    _alog(f"🚫 STREAM blocked (free) → <code>{uid}</code>")
     try:
         await query.answer("🔒 Stream / Download sirf Premium users ke liye hai.\nPremium lene ke liye /plan dabao.", show_alert=True)
     except Exception:
@@ -2018,3 +2033,130 @@ async def promo_cb(client, query):
         except Exception:
             pass
     raise StopPropagation
+
+
+# --------------------------------------------------------------------------- #
+# Live activity log: console + Telegram PM
+# --------------------------------------------------------------------------- #
+ACTIVITY_LOG = os.environ.get("RAJ_ACTIVITY_LOG", "1").strip() not in ("0", "false", "False", "no")
+_alog_q = deque(maxlen=400)
+_ALOG_MAX_LINES = 60
+
+
+def _alog_target():
+    raw = os.environ.get("RAJ_LOG_CHAT", "").strip()
+    try:
+        if raw:
+            return int(raw)
+        return int(ADMINS[0])
+    except Exception:
+        return None
+
+
+LOG_MASK = os.environ.get("RAJ_LOG_HIDE_NAMES", "1").strip() not in ("0", "false", "False", "no")
+MASK_TEXT = "astratoonix"
+
+
+def _file_name(msg):
+    if LOG_MASK:
+        return MASK_TEXT        # movie / file names never appear in the log
+    try:
+        for attr in ("document", "video", "audio"):
+            media = getattr(msg, attr, None)
+            if media is not None and getattr(media, "file_name", None):
+                return html.escape(str(media.file_name))[:70]
+    except Exception:
+        pass
+    return ""
+
+
+def _alog(text):
+    """Record one event: printed in the console log now, sent to PM in the next batch."""
+    if not ACTIVITY_LOG:
+        return
+    stamp = datetime.now(IST).strftime("%I:%M:%S %p")
+    plain = re.sub(r"<[^>]+>", "", text)
+    logger.info(f"ACTIVITY | {plain}")
+    _alog_q.append(f"<code>{stamp}</code> {text}")
+
+
+async def _flush_alog():
+    if not _alog_q or CLIENT is None:
+        return
+    target = _alog_target()
+    if target is None:
+        _alog_q.clear()
+        return
+    lines = []
+    while _alog_q and len(lines) < _ALOG_MAX_LINES:
+        lines.append(_alog_q.popleft())
+    extra = len(_alog_q)
+    _alog_q.clear()
+    text = "\n".join(lines)
+    if extra:
+        text += f"\n… +{extra} aur events"
+    for i in range(0, len(text), 3900):
+        try:
+            await CLIENT.send_message(target, "📡 <b>Live log</b>\n" + text[i:i + 3900], disable_web_page_preview=True)
+        except FloodWait as e:
+            await asyncio.sleep(min(e.value, 10))
+        except Exception as e:
+            logger.debug(f"Raj panel: log send failed: {e}")
+            break
+
+
+class _ErrToAlog(logging.Handler):
+    """Errors from the whole bot also land in the live log."""
+    def emit(self, record):
+        try:
+            if record.levelno >= logging.ERROR and not record.name.startswith("pyrogram"):
+                msg = html.escape(record.getMessage())[:300]
+                key = (record.name, msg)
+                if key == getattr(self, "_last", None) and time.time() - getattr(self, "_last_t", 0) < 2:
+                    return      # same record reached us through two loggers
+                self._last, self._last_t = key, time.time()
+                _alog(f"❌ ERROR <i>{html.escape(record.name)}</i>: {msg}")
+        except Exception:
+            pass
+
+
+def _install_log_handler():
+    root = logging.getLogger()
+    if not any(isinstance(h, _ErrToAlog) for h in root.handlers):
+        h = _ErrToAlog()
+        h.setLevel(logging.ERROR)
+        root.addHandler(h)
+        for name in ("plugins", "database"):     # these loggers do not pass records up
+            logging.getLogger(name).addHandler(h)
+
+
+_install_log_handler()
+
+
+def _install_activity_patch():
+    mod = _find_pmfilter()
+    orig = getattr(mod, "auto_filter", None) if mod else None
+    if orig is None or getattr(orig, "_raj_act", False):
+        return
+
+    async def auto_filter(client, msg, spoll=False, *a, **kw):
+        try:
+            if not spoll and getattr(msg, "text", None) and msg.from_user:
+                chat = msg.chat
+                where = (f"grp <b>{html.escape((chat.title or '')[:30])}</b>" if chat.id < 0 else "PM")
+                _alog(f"🔎 SEARCH {where} | {html.escape(msg.from_user.first_name or '')[:20]} "
+                      f"(<code>{msg.from_user.id}</code>): <code>{MASK_TEXT if LOG_MASK else html.escape(msg.text[:60])}</code>")
+        except Exception:
+            pass
+        return await orig(client, msg, spoll, *a, **kw)
+
+    auto_filter._raj_act = True
+    mod.auto_filter = auto_filter
+
+
+@Client.on_message(filters.private & filters.incoming & filters.command(["start", "plan", "myplan", "redeem", "request"]), group=-6)
+async def _log_pm_commands(client, message):
+    _ensure_tasks(client)
+    u = message.from_user
+    if u and u.id not in ADMINS:
+        _alog(f"▶️ PM cmd | {html.escape(u.first_name or '')[:20]} (<code>{u.id}</code>): <code>{html.escape((message.text or '')[:60])}</code>")
