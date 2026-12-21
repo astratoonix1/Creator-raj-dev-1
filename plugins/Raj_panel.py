@@ -1570,6 +1570,8 @@ def _late_poster_patch():
         _install_react_patch()
         _install_seconds_patch()
         _install_activity_patch()
+        _alog("🟢 Bot online. Patches: " + ", ".join(f"{k} ✅" for k in _PATCHES) + ("" if _PATCHES else "none")
+              + (" | bot's own EMOJI_MODE is ON (it reacts, mine stays off)" if getattr(sys.modules.get("info"), "EMOJI_MODE", False) else ""))
 
 
 _install_poster_patch()
@@ -1582,6 +1584,7 @@ REACT_ON = os.environ.get("RAJ_REACT", "1").strip() not in ("0", "false", "False
 REACT_EMOJIS = [e.strip() for e in os.environ.get("RAJ_REACT_EMOJIS", "👍,🔥,🎉,😍,🤩,⚡️,🏆,👏").split(",") if e.strip()]
 _reacted = set()
 _react_warned = False
+_PATCHES = {}
 
 
 async def _react(message):
@@ -1591,11 +1594,13 @@ async def _react(message):
     for emoji in random.sample(REACT_EMOJIS, min(3, len(REACT_EMOJIS))) + ["👍"]:
         try:
             await message.react(emoji=emoji, big=True)
+            _alog(f"{emoji} REACTION sent")
             return True
         except FloodWait as e:
             await asyncio.sleep(min(e.value, 5))
         except Exception as e:
             last = e
+    _alog(f"⚠️ REACTION failed: <code>{html.escape(str(last))[:120]}</code>")
     if not _react_warned:
         _react_warned = True
         logger.warning(f"Raj panel: reaction failed ({last}). Check: reactions enabled in the group, bot not restricted.")
@@ -1647,6 +1652,7 @@ def _install_react_patch():
 
     auto_filter._raj_react = True
     mod.auto_filter = auto_filter
+    _PATCHES["reaction"] = True
     logger.info("Raj panel: reaction patch installed")
 
 
@@ -2152,6 +2158,7 @@ def _install_activity_patch():
 
     auto_filter._raj_act = True
     mod.auto_filter = auto_filter
+    _PATCHES["search log"] = True
 
 
 @Client.on_message(filters.private & filters.incoming & filters.command(["start", "plan", "myplan", "redeem", "request"]), group=-6)
