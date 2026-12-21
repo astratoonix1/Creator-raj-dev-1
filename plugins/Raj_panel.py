@@ -1132,8 +1132,7 @@ async def _leave(client, cid):
         return False
 
 
-@Client.on_callback_query(filters.regex(r"^rajg\|") & filters.user(ADMINS))
-async def raj_panel_cb(client, query):
+async def _raj_panel_cb_impl(client, query):
     await _load()
     _ensure_tasks(client)
     p = query.data.split("|")
@@ -1722,8 +1721,7 @@ async def promo_cancel(client, message):
         raise StopPropagation
 
 
-@Client.on_callback_query(filters.regex(r"^rajp\|") & filters.user(ADMINS))
-async def promo_cb(client, query):
+async def _promo_cb_impl(client, query):
     p = query.data.split("|")
     act = p[1]
     ans = None
@@ -1887,12 +1885,12 @@ _install_promo_patch()
 # --------------------------------------------------------------------------- #
 # tapped button turns green (shown for a moment), then the page opens
 # --------------------------------------------------------------------------- #
-@Client.on_callback_query(filters.regex(r"^raj[gp]\|") & filters.user(ADMINS), group=-2)
 def _clear_clicked():
     global _clicked
     _clicked = None
 
 
+@Client.on_callback_query(filters.regex(r"^raj[gp]\|") & filters.user(ADMINS), group=-5)
 async def _green_flash(client, query):
     global _clicked
     _clicked = query.data
@@ -1984,3 +1982,39 @@ def _install_seconds_patch():
         if mod is not None and getattr(mod, "get_seconds", None) is cur:
             mod.get_seconds = _tolerant_seconds
     _u.get_seconds = _tolerant_seconds
+
+
+# --------------------------------------------------------------------------- #
+# Panel buttons run BEFORE everything else.
+# Plugin load order is not fixed, and pmfilter.py has a catch-all button handler:
+# if it loaded first, it would swallow every /raj and /promo button. An early
+# group makes the order irrelevant.
+# --------------------------------------------------------------------------- #
+@Client.on_callback_query(filters.regex(r"^rajg\|") & filters.user(ADMINS), group=-4)
+async def raj_panel_cb(client, query):
+    try:
+        await _raj_panel_cb_impl(client, query)
+    except StopPropagation:
+        raise
+    except Exception as e:
+        logger.exception(f"Raj panel: button error: {e}")
+        try:
+            await query.answer("⚠️ Error aaya, logs dekho", show_alert=True)
+        except Exception:
+            pass
+    raise StopPropagation
+
+
+@Client.on_callback_query(filters.regex(r"^rajp\|") & filters.user(ADMINS), group=-4)
+async def promo_cb(client, query):
+    try:
+        await _promo_cb_impl(client, query)
+    except StopPropagation:
+        raise
+    except Exception as e:
+        logger.exception(f"Raj panel: promo button error: {e}")
+        try:
+            await query.answer("⚠️ Error aaya, logs dekho", show_alert=True)
+        except Exception:
+            pass
+    raise StopPropagation
