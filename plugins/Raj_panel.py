@@ -780,6 +780,7 @@ SWITCHES = [
     ("RAJ_TMDB_SEARCH", "TMDB poster (search)", "own"),
     ("RAJ_PROTECT_FREE", "Free: no forward (PM)", "own"),
     ("RAJ_ACTIVITY_LOG", "Live activity log", "own"),
+    ("RAJ_LOG_HIDE_NAMES", "Log: hide names", "own"),
     ("PM_SEARCH", "PM search", "db"),
     ("MOVIE_UPDATE", "Update channel post", "db"),
     ("TMDB_POSTER", "TMDB poster (channel)", "info"),
@@ -823,7 +824,7 @@ def _set_info_flag(name, value):
 
 
 def _set_own_flag(name, value):
-    global REACT_ON, OFF_NOTICE, COLOR_BTNS, POSTER_SOURCE, PROTECT_FREE, ACTIVITY_LOG
+    global REACT_ON, OFF_NOTICE, COLOR_BTNS, POSTER_SOURCE, PROTECT_FREE, ACTIVITY_LOG, LOG_MASK
     if name == "RAJ_REACT":
         REACT_ON = value
         if value:
@@ -838,6 +839,8 @@ def _set_own_flag(name, value):
         PROTECT_FREE = value
     elif name == "RAJ_ACTIVITY_LOG":
         ACTIVITY_LOG = value
+    elif name == "RAJ_LOG_HIDE_NAMES":
+        LOG_MASK = value
 
 
 async def _get_switch(name, kind):
@@ -846,7 +849,7 @@ async def _get_switch(name, kind):
         return bool(getattr(_i, name, False))
     if kind == "own":
         return {"RAJ_REACT": REACT_ON, "RAJ_OFF_NOTICE": OFF_NOTICE, "RAJ_COLOR_BUTTONS": COLOR_BTNS,
-                "RAJ_TMDB_SEARCH": POSTER_SOURCE == "tmdb", "RAJ_PROTECT_FREE": PROTECT_FREE, "RAJ_ACTIVITY_LOG": ACTIVITY_LOG}[name]
+                "RAJ_TMDB_SEARCH": POSTER_SOURCE == "tmdb", "RAJ_PROTECT_FREE": PROTECT_FREE, "RAJ_ACTIVITY_LOG": ACTIVITY_LOG, "RAJ_LOG_HIDE_NAMES": LOG_MASK}[name]
     if name == "PM_SEARCH":
         return bool(await db.pm_search_status(_bot_id()))
     return bool(await db.movie_update_status(_bot_id()))
@@ -2166,4 +2169,9 @@ async def _log_pm_commands(client, message):
     _ensure_tasks(client)
     u = message.from_user
     if u and u.id not in ADMINS:
-        _alog(f"▶️ PM cmd | {html.escape(u.first_name or '')[:20]} (<code>{u.id}</code>): <code>{html.escape((message.text or '')[:60])}</code>")
+        parts = (message.text or "").split(maxsplit=1)
+        cmd = parts[0][:30]
+        if len(parts) > 1:
+            kind = parts[1].split("_", 1)[0][:12]       # file / allfiles / notcopy ... only the type, never the ids
+            cmd += f" {kind}_…"
+        _alog(f"▶️ PM cmd | {html.escape(u.first_name or '')[:20]} (<code>{u.id}</code>): <code>{html.escape(cmd)}</code>")
