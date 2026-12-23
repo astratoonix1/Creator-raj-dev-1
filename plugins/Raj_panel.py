@@ -42,6 +42,8 @@
 #       premium users and admins can forward.
 #   19. Live activity log: every search, file sent, blocked stream, error ... is
 #       printed in the console log AND sent to your PM in batches (switch in /raj).
+#   20. /dev : anybody can connect his own bot (clone) through a short form; you
+#       connect / disconnect / remove clones from /raj -> Clones.
 #   16. Time words for /add_premium and /add_redeem are forgiving: 1d, 1day, 1days,
 #       1 day, 1h, 1hour, 1min, 1month, 1year ... all work.
 #   15. /raj -> Switches (live ON/OFF of bot-wide features, saved in the DB, works
@@ -55,6 +57,9 @@
 #    RAJ_FLOOD_BLOCK   = 60   seconds the spammer is ignored
 #    RAJ_INACTIVE_DAYS = 30   days without activity = inactive
 #    RAJ_POSTER_SOURCE = tmdb | imdb   poster for search results (tmdb)
+#    RAJ_CLONE_LIMIT = 3               max clone bots running (RAM!)
+#    RAJ_CLONE_PER_USER = 1            clones one person may connect
+#    RAJ_CLONE_OPEN = 1 | 0            /dev form open for everybody (1)
 #    RAJ_ACTIVITY_LOG = 1 | 0          live log in PM + console (1)
 #    RAJ_LOG_HIDE_NAMES = 1 | 0        movie/file names shown as 'astratoonix' in log (1)
 #    RAJ_LOG_CHAT = <chat id>          where the live log goes (first ADMIN)
@@ -453,7 +458,10 @@ async def _loop():
 
 def _ensure_tasks(client):
     global CLIENT, _task
+    if not _is_main(client):        # clone bots never take over the background jobs
+        return
     CLIENT = client
+    _clones_boot_once()
     _late_poster_patch()
     if not _vars_applied:
         asyncio.get_running_loop().create_task(_apply_saved_vars())
@@ -633,7 +641,7 @@ async def _render(page):
         rows.append([Btn("📋 Page ke links", callback_data=f"rajg|l|{page}"), Btn("🧹 Inactive", callback_data=f"rajg|ia|{page}")])
         rows.append([Btn("📊 Stats", callback_data=f"rajg|sx|{page}"), Btn("📤 CSV", callback_data=f"rajg|ex|{page}")])
     rows.append([Btn("⚙️ Switches", callback_data="rajg|vs|0"), Btn("📋 Variables", callback_data="rajg|vl|0")])
-    rows.append([Btn("📖 Commands", callback_data="rajg|cl")])
+    rows.append([Btn("📖 Commands", callback_data="rajg|cl"), Btn("🧬 Clones", callback_data="rajg|cn")])
     nav = []
     if page > 0:
         nav.append(Btn("◀️ Prev", callback_data=f"rajg|p|{page - 1}"))
@@ -732,7 +740,8 @@ CMD_GUIDE = [
         ("/rajexport", "Groups ki CSV file", "/rajexport"),
         ("/rajcast", "ON groups ko message (reply)", "/rajcast  (message pe reply)"),
         ("/promo", "Movie ke baad jaane wale posts", "/promo"),
-        ("/cancel", "Post add karna cancel", "/cancel"),
+        ("/cancel", "Post add / form cancel", "/cancel"),
+        ("/dev", "Apna bot connect karo (clone form)", "/dev"),
     ]),
 ]
 
@@ -781,6 +790,7 @@ SWITCHES = [
     ("RAJ_PROTECT_FREE", "Free: no forward (PM)", "own"),
     ("RAJ_ACTIVITY_LOG", "Live activity log", "own"),
     ("RAJ_LOG_HIDE_NAMES", "Log: hide names", "own"),
+    ("RAJ_CLONE_OPEN", "/dev clone form open", "own"),
     ("PM_SEARCH", "PM search", "db"),
     ("MOVIE_UPDATE", "Update channel post", "db"),
     ("TMDB_POSTER", "TMDB poster (channel)", "info"),
@@ -824,7 +834,7 @@ def _set_info_flag(name, value):
 
 
 def _set_own_flag(name, value):
-    global REACT_ON, OFF_NOTICE, COLOR_BTNS, POSTER_SOURCE, PROTECT_FREE, ACTIVITY_LOG, LOG_MASK
+    global REACT_ON, OFF_NOTICE, COLOR_BTNS, POSTER_SOURCE, PROTECT_FREE, ACTIVITY_LOG, LOG_MASK, CLONE_OPEN
     if name == "RAJ_REACT":
         REACT_ON = value
         if value:
@@ -841,6 +851,8 @@ def _set_own_flag(name, value):
         ACTIVITY_LOG = value
     elif name == "RAJ_LOG_HIDE_NAMES":
         LOG_MASK = value
+    elif name == "RAJ_CLONE_OPEN":
+        CLONE_OPEN = value
 
 
 async def _get_switch(name, kind):
@@ -849,7 +861,7 @@ async def _get_switch(name, kind):
         return bool(getattr(_i, name, False))
     if kind == "own":
         return {"RAJ_REACT": REACT_ON, "RAJ_OFF_NOTICE": OFF_NOTICE, "RAJ_COLOR_BUTTONS": COLOR_BTNS,
-                "RAJ_TMDB_SEARCH": POSTER_SOURCE == "tmdb", "RAJ_PROTECT_FREE": PROTECT_FREE, "RAJ_ACTIVITY_LOG": ACTIVITY_LOG, "RAJ_LOG_HIDE_NAMES": LOG_MASK}[name]
+                "RAJ_TMDB_SEARCH": POSTER_SOURCE == "tmdb", "RAJ_PROTECT_FREE": PROTECT_FREE, "RAJ_ACTIVITY_LOG": ACTIVITY_LOG, "RAJ_LOG_HIDE_NAMES": LOG_MASK, "RAJ_CLONE_OPEN": CLONE_OPEN}[name]
     if name == "PM_SEARCH":
         return bool(await db.pm_search_status(_bot_id()))
     return bool(await db.movie_update_status(_bot_id()))
@@ -1171,6 +1183,13 @@ async def _raj_panel_cb_impl(client, query):
 
     elif act == "vl":                                    # variables list
         result = await _render_vars(int(p[2]))
+
+    elif act == "cn":                                    # clones screen
+        result = await _render_clones()
+
+    elif act in ("cd", "cc", "cr"):                      # disconnect / connect / remove a clone
+        ans = await _clone_action(act, int(p[2]))
+        result = await _render_clones()
 
     elif act == "cl":                                    # command guide: sections
         result = _cmd_sections()
@@ -1811,12 +1830,12 @@ def _del_col():
     return db.db["raj_deletes"]
 
 
-async def _schedule_delete(chat_id, message_id, secs=None):
+async def _schedule_delete(chat_id, message_id, secs=None, bot=None):
     """Remember a message to delete later. Stored in the DB, so a restart does not lose it."""
     if not message_id:
         return
     try:
-        await _del_col().insert_one({"chat": chat_id, "mid": message_id, "at": time.time() + (secs or _delete_secs())})
+        await _del_col().insert_one({"chat": chat_id, "mid": message_id, "bot": bot, "at": time.time() + (secs or _delete_secs())})
     except Exception as e:
         logger.debug(f"Raj panel: schedule delete failed: {e}")
 
@@ -1827,7 +1846,12 @@ async def _delete_due():
     due = [d async for d in _del_col().find({"at": {"$lte": time.time()}}).limit(60)]
     for d in due:
         try:
-            await CLIENT.delete_messages(d["chat"], d["mid"])
+            bot = d.get("bot")
+            cl = CLIENT if (not bot or bot == temp.ME) else _clones.get(bot)
+            if cl is None:
+                await _del_col().delete_one({"_id": d["_id"]})
+                continue
+            await cl.delete_messages(d["chat"], d["mid"])
         except FloodWait as e:
             await asyncio.sleep(min(e.value, 10))
             continue
@@ -1866,7 +1890,7 @@ def _install_promo_patch():
             if user_chat:
                 _ensure_tasks(self)
                 _alog(f"📤 FILE → <code>{chat_id}</code> {_file_name(res)}" + (" 🔓" if kw.get("protect_content") is False else " 🔒"))
-                asyncio.create_task(_schedule_delete(chat_id, getattr(res, "id", None)))
+                asyncio.create_task(_schedule_delete(chat_id, getattr(res, "id", None), bot=_bot_of(self)))
                 now = time.time()
                 if now - _promo_last.get(chat_id, 0) > PROMO_COOLDOWN:
                     _promo_last[chat_id] = now
@@ -1892,8 +1916,8 @@ def _install_promo_patch():
                 try:
                     if isinstance(chat_id, int) and chat_id < 0 and _is_results_markup(kw.get("reply_markup")):
                         if (await get_settings(chat_id)).get("auto_delete", True):
-                            asyncio.create_task(_schedule_delete(chat_id, getattr(res, "id", None)))
-                            asyncio.create_task(_schedule_delete(chat_id, kw.get("reply_to_message_id")))
+                            asyncio.create_task(_schedule_delete(chat_id, getattr(res, "id", None), bot=_bot_of(self)))
+                            asyncio.create_task(_schedule_delete(chat_id, kw.get("reply_to_message_id"), bot=_bot_of(self)))
                 except Exception:
                     pass
                 return res
@@ -2175,3 +2199,262 @@ async def _log_pm_commands(client, message):
             kind = parts[1].split("_", 1)[0][:12]       # file / allfiles / notcopy ... only the type, never the ids
             cmd += f" {kind}_…"
         _alog(f"▶️ PM cmd | {html.escape(u.first_name or '')[:20]} (<code>{u.id}</code>): <code>{html.escape(cmd)}</code>")
+
+
+# --------------------------------------------------------------------------- #
+# Clone bots  (/dev form  ->  runs inside this same server)
+# --------------------------------------------------------------------------- #
+# A clone is another bot token started as an extra client in this process. It
+# answers searches in the owner's group with the shared movie database. File
+# delivery stays with the MAIN bot (links point to it), because a Telegram
+# file_id only works for the bot that received it. Owners of clones do NOT get
+# admin rights: only the ADMINS of the main bot do.
+CLONE_LIMIT = _env_int("RAJ_CLONE_LIMIT", 3)
+CLONE_PER_USER = _env_int("RAJ_CLONE_PER_USER", 1)
+CLONE_OPEN = os.environ.get("RAJ_CLONE_OPEN", "1").strip() not in ("0", "false", "False", "no")
+TOKEN_RE = re.compile(r"^\d{6,12}:[A-Za-z0-9_-]{30,50}$")
+_clones = {}         # bot id -> running Client
+_dev_state = {}      # user id -> {"step", "token", "link", "t"}
+_clones_booted = False
+
+
+def _clone_col():
+    return db.db["raj_clones"]
+
+
+def _is_main(client):
+    me = getattr(client, "me", None)
+    return me is None or temp.ME is None or me.id == temp.ME
+
+
+def _bot_of(client):
+    me = getattr(client, "me", None)
+    return getattr(me, "id", None)
+
+
+def _new_client(token):
+    import info as _i
+    return Client(name=f"rajclone_{token.split(':')[0]}", api_id=_i.API_ID, api_hash=_i.API_HASH,
+                  bot_token=token, in_memory=True, plugins={"root": "plugins"},
+                  workers=int(getattr(_i, "WORKERS", 4) or 4), sleep_threshold=int(getattr(_i, "SLEEP_THRESHOLD", 60) or 60))
+
+
+async def _clone_run(token):
+    """Start one clone; returns (client, me). Raises on a bad token."""
+    c = _new_client(token)
+    await asyncio.wait_for(c.start(), 45)
+    me = c.me if getattr(c, "me", None) else await c.get_me()
+    _clones[me.id] = c
+    return c, me
+
+
+async def _clone_halt(bot_id):
+    c = _clones.pop(bot_id, None)
+    if c is not None:
+        try:
+            await c.stop()
+        except Exception as e:
+            logger.debug(f"Raj panel: clone stop: {e}")
+
+
+async def _clones_boot():
+    try:
+        async for d in _clone_col().find({"active": True}):
+            if d["_id"] in _clones:
+                continue
+            try:
+                await _clone_run(d["token"])
+                logger.info(f"Raj panel: clone @{d.get('username')} started")
+            except Exception as e:
+                await _clone_col().update_one({"_id": d["_id"]}, {"$set": {"error": str(e)[:120]}})
+                _alog(f"⚠️ Clone @{html.escape(str(d.get('username')))} start failed: <code>{html.escape(str(e)[:100])}</code>")
+    except Exception as e:
+        logger.warning(f"Raj panel: clone boot failed: {e}")
+
+
+def _clones_boot_once():
+    global _clones_booted
+    if not _clones_booted:
+        _clones_booted = True
+        asyncio.get_running_loop().create_task(_clones_boot())
+
+
+async def _render_clones():
+    docs = [d async for d in _clone_col().find({}).sort("at", 1)]
+    running = len(_clones)
+    lines = [f"🧬 <b>Clone bots</b>  (chal rahe: {running}/{CLONE_LIMIT})",
+             f"/dev form: {'🟢 khula' if CLONE_OPEN else '🔴 band'}", ""]
+    rows = []
+    for i, d in enumerate(docs, 1):
+        on = d["_id"] in _clones
+        lines.append(f"{i}. {'🟢' if on else '🔴'} @{html.escape(str(d.get('username')))} — owner <code>{d.get('owner')}</code>"
+                     + (f"\n   🔗 {html.escape(str(d.get('link') or ''))}" if d.get("link") else "")
+                     + (f"\n   ⚠️ {html.escape(str(d.get('error')))}" if d.get("error") and not on else ""))
+        rows.append([
+            Btn(f"⛔ Disconnect {i}" if on else f"🔌 Connect {i}", callback_data=f"rajg|{'cd' if on else 'cc'}|{d['_id']}"),
+            Btn(f"🗑 Remove {i}", callback_data=f"rajg|cr|{d['_id']}"),
+        ])
+    if not docs:
+        lines.append("Abhi koi clone nahi hai. Log /dev se connect karte hain.")
+    rows.append([Btn("🔄 Refresh", callback_data="rajg|cn"), Btn("⬅️ Panel", callback_data="rajg|p|0")])
+    return "\n".join(lines), Markup(rows)
+
+
+async def _tell(user_id, text):
+    try:
+        if CLIENT is not None:
+            await CLIENT.send_message(user_id, text)
+    except Exception:
+        pass
+
+
+async def _clone_action(act, bot_id):
+    d = await _clone_col().find_one({"_id": bot_id})
+    if not d:
+        return "Nahi mila"
+    if act == "cd":
+        await _clone_halt(bot_id)
+        await _clone_col().update_one({"_id": bot_id}, {"$set": {"active": False}})
+        await _tell(d["owner"], f"🔌 Tumhara bot @{d.get('username')} disconnect kar diya gaya hai.")
+        _alog(f"🔌 Clone @{html.escape(str(d.get('username')))} disconnected")
+        return "Disconnect ho gaya"
+    if act == "cc":
+        if len(_clones) >= CLONE_LIMIT:
+            return f"Limit {CLONE_LIMIT} bhar gayi"
+        try:
+            await _clone_run(d["token"])
+        except Exception as e:
+            await _clone_col().update_one({"_id": bot_id}, {"$set": {"error": str(e)[:120]}})
+            return "Connect nahi hua (token?)"
+        await _clone_col().update_one({"_id": bot_id}, {"$set": {"active": True, "error": ""}})
+        await _tell(d["owner"], f"✅ Tumhara bot @{d.get('username')} wapas connect ho gaya.")
+        _alog(f"🔗 Clone @{html.escape(str(d.get('username')))} connected")
+        return "Connect ho gaya"
+    await _clone_halt(bot_id)
+    await _clone_col().delete_one({"_id": bot_id})      # token is erased with the record
+    await _tell(d["owner"], f"🗑 Tumhara bot @{d.get('username')} hata diya gaya hai.")
+    _alog(f"🗑 Clone @{html.escape(str(d.get('username')))} removed")
+    return "Remove ho gaya"
+
+
+# ---- the /dev form (main bot only) ----
+@Client.on_message(filters.private & filters.command("dev"))
+async def dev_cmd(client, message):
+    if not _is_main(client) or not message.from_user:
+        return
+    uid = message.from_user.id
+    if not CLONE_OPEN and uid not in ADMINS:
+        return await message.reply_text("🔒 Abhi naye bot connect karna band hai.")
+    mine = [d async for d in _clone_col().find({"owner": uid})]
+    if len(mine) >= CLONE_PER_USER and uid not in ADMINS:
+        d = mine[0]
+        return await message.reply_text(f"ℹ️ Tumhara bot @{d.get('username')} pehle se connected hai "
+                                        f"({'🟢 chal raha' if d['_id'] in _clones else '🔴 disconnected'}).\n"
+                                        "Hatana ho to owner (@%s) se kaho." % OWNER_USERNAME)
+    if len(_clones) >= CLONE_LIMIT:
+        return await message.reply_text("⚠️ Abhi saari slots bhar gayi hain. Baad mein try karo.")
+    _dev_state[uid] = {"step": "token", "t": time.time()}
+    await message.reply_text(
+        "🧬 <b>Apna bot connect karo</b>\n\n<b>Step 1/2:</b> @BotFather se apne bot ka <b>Token</b> bhejo "
+        "(jaise <code>123456789:AAH...</code>).\n"
+        "🔐 Token sirf is bot ko diya jata hai, aur tumhara message turant delete ho jayega.\n\nCancel: /cancel")
+
+
+def _in_dev(_, __, m):
+    st = _dev_state.get(getattr(getattr(m, "from_user", None), "id", None))
+    return bool(st) and time.time() - st["t"] < 900
+
+
+@Client.on_message(filters.private & filters.text & filters.create(_in_dev), group=-7)
+async def dev_capture(client, message):
+    if not _is_main(client):
+        return
+    uid = message.from_user.id
+    st = _dev_state[uid]
+    text = (message.text or "").strip()
+    if text.lower().startswith("/cancel"):
+        _dev_state.pop(uid, None)
+        await message.reply_text("Cancel ho gaya.")
+        raise StopPropagation
+    if text.startswith("/"):
+        await message.reply_text("Form chal raha hai. Jawab bhejo ya /cancel.")
+        raise StopPropagation
+    if st["step"] == "token":
+        try:
+            await message.delete()          # do not leave the token in the chat
+        except Exception:
+            pass
+        if not TOKEN_RE.match(text):
+            await client.send_message(uid, "❌ Ye token jaisa nahi lag raha. @BotFather wala poora token bhejo.")
+            raise StopPropagation
+        st.update(step="link", token=text, t=time.time())
+        await client.send_message(uid, "✅ Token mil gaya.\n\n<b>Step 2/2:</b> Apne movie group / channel ka link bhejo "
+                                       "(jaise <code>https://t.me/mygroup</code> ya <code>@mygroup</code>).")
+        raise StopPropagation
+    if st["step"] == "link":
+        if not re.search(r"(t\.me/|telegram\.me/|^@)[A-Za-z0-9_+/-]{4,}", text):
+            await message.reply_text("❌ Link sahi nahi hai. https://t.me/... ya @naam bhejo.")
+            raise StopPropagation
+        st.update(step="confirm", link=text[:120], t=time.time())
+        await message.reply_text(
+            "📋 <b>Check karo</b>\n\n"
+            f"👤 Owner ID: <code>{uid}</code>\n🔗 Group: {html.escape(text[:120])}\n🤖 Token: ••••••••\n\nConnect kar dun?",
+            reply_markup=Markup([[Btn("✅ Connect", callback_data="rajd|ok"), Btn("❌ Cancel", callback_data="rajd|no")]]),
+            disable_web_page_preview=True)
+        raise StopPropagation
+
+
+@Client.on_callback_query(filters.regex(r"^rajd\|"), group=-4)
+async def dev_cb(client, query):
+    if not _is_main(client):
+        return
+    uid = query.from_user.id
+    st = _dev_state.get(uid)
+    act = query.data.split("|")[1]
+    if not st or st.get("step") != "confirm":
+        await query.answer("Form expire ho gaya, /dev dobara bhejo.", show_alert=True)
+        raise StopPropagation
+    if act == "no":
+        _dev_state.pop(uid, None)
+        await query.message.edit_text("Cancel ho gaya.")
+        await query.answer()
+        raise StopPropagation
+    await query.answer("Connect ho raha hai...")
+    token, link = st["token"], st["link"]
+    _dev_state.pop(uid, None)
+    try:
+        bot_id = int(token.split(":")[0])
+        if len(_clones) >= CLONE_LIMIT and bot_id not in _clones:
+            raise RuntimeError("slots full")
+        if bot_id == temp.ME:
+            raise RuntimeError("ye to main bot ka token hai")
+        if bot_id in _clones:
+            raise RuntimeError("ye bot pehle se connected hai")
+        _, me = await _clone_run(token)
+        await _clone_col().update_one(
+            {"_id": me.id},
+            {"$set": {"token": token, "username": me.username, "owner": uid, "link": link, "active": True,
+                      "error": "", "at": time.time()}}, upsert=True)
+    except Exception as e:
+        await query.message.edit_text(f"❌ Connect nahi hua: <code>{html.escape(str(e)[:120])}</code>\n"
+                                      "Token sahi hai? Dobara /dev bhejo.")
+        raise StopPropagation
+    await query.message.edit_text(
+        f"✅ <b>@{html.escape(me.username)}</b> connect ho gaya!\n\n"
+        "Ab apne group mein bot ko <b>Admin</b> banao, aur movie ka naam likhke dekho.\n"
+        "📥 File main bot se milegi.")
+    _alog(f"🧬 New clone @{html.escape(me.username)} | owner <code>{uid}</code>")
+    raise StopPropagation
+
+
+# a clone bot cannot send the main bot's files, so its /start links go to the main bot
+@Client.on_message(filters.private & filters.incoming & filters.command("start"), group=-10)
+async def clone_start_redirect(client, message):
+    if _is_main(client):
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) > 1 and temp.U_NAME:
+        await message.reply_text(
+            "📥 File lene ke liye niche button dabao 👇",
+            reply_markup=Markup([[_RawBtn("📥 File lo", url=f"https://t.me/{temp.U_NAME}?start={parts[1]}")]]))
+        raise StopPropagation
