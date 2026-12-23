@@ -44,8 +44,13 @@
 #       printed in the console log AND sent to your PM in batches (switch in /raj).
 #   20. /dev : anybody can connect his own bot (clone) through a short form; you
 #       connect / disconnect / remove clones from /raj -> Clones.
-#   21. Clone bots show a premium PLAN LIST before search (/setplans to edit).
+#   21. Clone plans: whoever clones pays YOU. /dev shows the plan list, takes the bot
+#       token + group link + payment screenshot, you Approve, the clone runs for
+#       the bought days and stops by itself (/setplans, /setpay to edit).
 #       "Protect ALL" switch: nobody but admins can forward any file.
+#   22. A clone bot delivers the files ITSELF (its own username on every link and
+#       message). If Telegram refuses the main bot's file_id, the file is moved
+#       through the main bot once and cached for that clone.
 #   16. Time words for /add_premium and /add_redeem are forgiving: 1d, 1day, 1days,
 #       1 day, 1h, 1hour, 1min, 1month, 1year ... all work.
 #   15. /raj -> Switches (live ON/OFF of bot-wide features, saved in the DB, works
@@ -60,7 +65,8 @@
 #    RAJ_INACTIVE_DAYS = 30   days without activity = inactive
 #    RAJ_POSTER_SOURCE = tmdb | imdb   poster for search results (tmdb)
 #    RAJ_PLANS = 3:5,5:10,...          days:price list (or use /setplans)
-#    RAJ_CLONE_GATE = 1 | 0            clones: premium plans before search (1)
+#    RAJ_RELAY_MAX_MB = 1900           biggest file a clone may relay (MB)
+#    RAJ_PAY_INFO = UPI id / text      shown to the buyer (or use /setpay)
 #    RAJ_PROTECT_ALL = 1 | 0           no forward for anybody except admins (0)
 #    RAJ_CLONE_LIMIT = 3               max clone bots running (RAM!)
 #    RAJ_CLONE_PER_USER = 1            clones one person may connect
@@ -99,6 +105,10 @@ from pyrogram import Client, filters, enums, StopPropagation
 from pyrogram.errors import MessageNotModified, FloodWait
 from pyrogram.types import InlineKeyboardButton as _RawBtn, InlineKeyboardMarkup as Markup
 import zlib
+import hashlib
+import mimetypes
+import contextvars
+import tempfile
 import urllib.parse
 
 from info import ADMINS, CHANNELS, GRP_LNK
@@ -456,6 +466,10 @@ async def _loop():
         except Exception as e:
             logger.error(f"Raj panel: delete queue error: {e}")
         try:
+            await _clone_expiry_tick()
+        except Exception as e:
+            logger.warning(f"Raj panel: clone expiry failed: {e}")
+        try:
             await _flush_alog()
         except Exception as e:
             logger.warning(f"Raj panel: activity log flush failed: {e}")
@@ -467,6 +481,7 @@ def _ensure_tasks(client):
     if not _is_main(client):        # clone bots never take over the background jobs
         return
     CLIENT = client
+    _install_temp_ctx()
     _clones_boot_once()
     _late_poster_patch()
     if not _vars_applied:
@@ -748,7 +763,8 @@ CMD_GUIDE = [
         ("/promo", "Movie ke baad jaane wale posts", "/promo"),
         ("/cancel", "Post add / form cancel", "/cancel"),
         ("/dev", "Apna bot connect karo (clone form)", "/dev"),
-        ("/setplans", "Premium plan list badlo (days:price)", "/setplans 3:5,5:10,15:20"),
+        ("/setplans", "Clone plan list badlo (din:price)", "/setplans 3:5,5:10,15:20"),
+        ("/setpay", "Buyer ko dikhne wala payment text", "/setpay UPI: raj@upi"),
     ]),
 ]
 
@@ -798,7 +814,6 @@ SWITCHES = [
     ("RAJ_ACTIVITY_LOG", "Live activity log", "own"),
     ("RAJ_LOG_HIDE_NAMES", "Log: hide names", "own"),
     ("RAJ_CLONE_OPEN", "/dev clone form open", "own"),
-    ("RAJ_CLONE_GATE", "Clone: plans first", "own"),
     ("RAJ_PROTECT_ALL", "Protect ALL files", "own"),
     ("PM_SEARCH", "PM search", "db"),
     ("MOVIE_UPDATE", "Update channel post", "db"),
@@ -843,7 +858,7 @@ def _set_info_flag(name, value):
 
 
 def _set_own_flag(name, value):
-    global REACT_ON, OFF_NOTICE, COLOR_BTNS, POSTER_SOURCE, PROTECT_FREE, ACTIVITY_LOG, LOG_MASK, CLONE_OPEN, CLONE_GATE, PROTECT_ALL
+    global REACT_ON, OFF_NOTICE, COLOR_BTNS, POSTER_SOURCE, PROTECT_FREE, ACTIVITY_LOG, LOG_MASK, CLONE_OPEN, PROTECT_ALL
     if name == "RAJ_REACT":
         REACT_ON = value
         if value:
@@ -862,8 +877,6 @@ def _set_own_flag(name, value):
         LOG_MASK = value
     elif name == "RAJ_CLONE_OPEN":
         CLONE_OPEN = value
-    elif name == "RAJ_CLONE_GATE":
-        CLONE_GATE = value
     elif name == "RAJ_PROTECT_ALL":
         PROTECT_ALL = value
 
@@ -874,7 +887,7 @@ async def _get_switch(name, kind):
         return bool(getattr(_i, name, False))
     if kind == "own":
         return {"RAJ_REACT": REACT_ON, "RAJ_OFF_NOTICE": OFF_NOTICE, "RAJ_COLOR_BUTTONS": COLOR_BTNS,
-                "RAJ_TMDB_SEARCH": POSTER_SOURCE == "tmdb", "RAJ_PROTECT_FREE": PROTECT_FREE, "RAJ_ACTIVITY_LOG": ACTIVITY_LOG, "RAJ_LOG_HIDE_NAMES": LOG_MASK, "RAJ_CLONE_OPEN": CLONE_OPEN, "RAJ_CLONE_GATE": CLONE_GATE, "RAJ_PROTECT_ALL": PROTECT_ALL}[name]
+                "RAJ_TMDB_SEARCH": POSTER_SOURCE == "tmdb", "RAJ_PROTECT_FREE": PROTECT_FREE, "RAJ_ACTIVITY_LOG": ACTIVITY_LOG, "RAJ_LOG_HIDE_NAMES": LOG_MASK, "RAJ_CLONE_OPEN": CLONE_OPEN, "RAJ_PROTECT_ALL": PROTECT_ALL}[name]
     if name == "PM_SEARCH":
         return bool(await db.pm_search_status(_bot_id()))
     return bool(await db.movie_update_status(_bot_id()))
@@ -1200,7 +1213,7 @@ async def _raj_panel_cb_impl(client, query):
     elif act == "cn":                                    # clones screen
         result = await _render_clones()
 
-    elif act in ("cd", "cc", "cr"):                      # disconnect / connect / remove a clone
+    elif act in ("cd", "cc", "cr", "ce"):                      # disconnect / connect / remove a clone
         ans = await _clone_action(act, int(p[2]))
         result = await _render_clones()
 
@@ -1884,6 +1897,97 @@ def _is_results_markup(markup):
     return False
 
 
+_relay_lock = None
+
+
+def _fid_key(bot_id, fid):
+    return f"{bot_id}:{hashlib.md5(str(fid).encode()).hexdigest()}"
+
+
+async def _send_cached(orig, self, chat_id, a, kw):
+    """Main bot: normal. Clone bot: cached copy -> direct try -> relay through the main bot."""
+    bot = _bot_of(self)
+    if bot is None or bot == temp.ME or not (isinstance(chat_id, int) and chat_id > 0):
+        return await orig(self, chat_id, *a, **kw)
+    fid = kw.get("file_id") or (a[0] if a else None)
+    if not fid:
+        return await orig(self, chat_id, *a, **kw)
+    key = _fid_key(bot, fid)
+    try:
+        doc = await db.db["raj_clone_files"].find_one({"_id": key})
+    except Exception:
+        doc = None
+    if doc:
+        kw2, a2 = dict(kw), a
+        if "file_id" in kw2:
+            kw2["file_id"] = doc["fid"]
+        else:
+            a2 = (doc["fid"],) + tuple(a[1:])
+        return await orig(self, chat_id, *a2, **kw2)
+    try:
+        return await orig(self, chat_id, *a, **kw)
+    except FloodWait:
+        raise
+    except Exception as e:
+        logger.info(f"Raj panel: clone {bot} cannot use the main file_id ({type(e).__name__}), relaying")
+    return await _relay(self, chat_id, fid, kw, key, bot)
+
+
+async def _relay(self, chat_id, fid, kw, key, bot):
+    global _relay_lock
+    if _relay_lock is None:
+        _relay_lock = asyncio.Lock()
+    notice = None
+    try:
+        notice = await self.send_message(chat_id, "⏳ File tayyar ho rahi hai, thoda wait karo (pehli baar mein der lagti hai)...")
+    except Exception:
+        pass
+    path = None
+    try:
+        async with _relay_lock:                       # one at a time: RAM and disk are small
+            d = tempfile.mkdtemp(prefix="rajrelay_")
+            path = await CLIENT.download_media(fid, file_name=d + os.sep)
+            if not path or not os.path.exists(path):
+                raise RuntimeError("download failed")
+            if os.path.getsize(path) > _env_int("RAJ_RELAY_MAX_MB", 1900) * 1024 * 1024:
+                raise RuntimeError("file too big for relay")
+            args = {k: kw[k] for k in ("caption", "parse_mode", "protect_content", "reply_markup", "reply_to_message_id") if k in kw}
+            mime = (mimetypes.guess_type(path)[0] or "")
+            if mime.startswith("video/"):
+                res = await self.send_video(chat_id, path, supports_streaming=True, **args)
+                media = getattr(res, "video", None) or getattr(res, "document", None)
+            elif mime.startswith("audio/"):
+                res = await self.send_audio(chat_id, path, **args)
+                media = getattr(res, "audio", None) or getattr(res, "document", None)
+            else:
+                res = await self.send_document(chat_id, path, **args)
+                media = getattr(res, "document", None)
+            new_fid = getattr(media, "file_id", None)
+            if new_fid:
+                await db.db["raj_clone_files"].update_one({"_id": key}, {"$set": {"fid": new_fid, "bot": bot, "at": time.time()}}, upsert=True)
+            _alog(f"🔁 Relay done for clone <code>{bot}</code> ({os.path.getsize(path) // 1048576} MB), cached")
+            return res
+    except Exception as e:
+        _alog(f"❌ Relay failed (clone <code>{bot}</code>): <code>{html.escape(str(e)[:100])}</code>")
+        try:
+            await self.send_message(chat_id, "❌ File abhi nahi bhej paaye. Thodi der baad dobara try karo.")
+        except Exception:
+            pass
+        raise
+    finally:
+        if path:
+            try:
+                os.remove(path)
+                os.rmdir(os.path.dirname(path))
+            except Exception:
+                pass
+        if notice is not None:
+            try:
+                await notice.delete()
+            except Exception:
+                pass
+
+
 def _install_promo_patch():
     orig = getattr(Client, "send_cached_media", None)
     if orig is None or getattr(orig, "_raj_promo", False):
@@ -1899,7 +2003,7 @@ def _install_promo_patch():
                     kw["protect_content"] = True        # owner's master switch: nobody forwards
             except Exception as e:
                 logger.debug(f"Raj panel: protect check failed: {e}")
-        res = await orig(self, chat_id, *a, **kw)
+        res = await _send_cached(orig, self, chat_id, a, kw)
         try:
             # only real user chats (positive id), never log/bin channels
             if user_chat:
@@ -2247,6 +2351,31 @@ def _bot_of(client):
     return getattr(me, "id", None)
 
 
+_ctx_bot = contextvars.ContextVar("raj_bot_info", default=None)
+
+
+class _CtxAttr:
+    """temp.U_NAME / B_NAME / B_LINK: inside a clone's tasks they are the clone's own, elsewhere the main bot's."""
+    def __init__(self, name, base):
+        self.name, self.base = name, base
+
+    def __get__(self, obj, owner=None):
+        info = _ctx_bot.get()
+        return info.get(self.name, self.base) if info else self.base
+
+
+def _install_temp_ctx():
+    for name in ("U_NAME", "B_NAME", "B_LINK"):
+        cur = temp.__dict__.get(name)
+        if not isinstance(cur, _CtxAttr):
+            setattr(temp, name, _CtxAttr(name, cur))
+
+
+async def _start_in_ctx(c, info):
+    _ctx_bot.set(info)
+    await c.start()
+
+
 def _new_client(token):
     import info as _i
     return Client(name=f"rajclone_{token.split(':')[0]}", api_id=_i.API_ID, api_hash=_i.API_HASH,
@@ -2256,9 +2385,13 @@ def _new_client(token):
 
 async def _clone_run(token):
     """Start one clone; returns (client, me). Raises on a bad token."""
+    _install_temp_ctx()
     c = _new_client(token)
-    await asyncio.wait_for(c.start(), 45)
+    info = {}
+    task = asyncio.create_task(_start_in_ctx(c, info))      # its worker tasks inherit "I am the clone"
+    await asyncio.wait_for(task, 45)
     me = c.me if getattr(c, "me", None) else await c.get_me()
+    info.update(U_NAME=me.username, B_NAME=getattr(me, "first_name", None) or me.username, B_LINK=getattr(me, "mention", None) or f"@{me.username}")
     _clones[me.id] = c
     return c, me
 
@@ -2302,11 +2435,14 @@ async def _render_clones():
     rows = []
     for i, d in enumerate(docs, 1):
         on = d["_id"] in _clones
-        lines.append(f"{i}. {'🟢' if on else '🔴'} @{html.escape(str(d.get('username')))} — owner <code>{d.get('owner')}</code>"
+        exp = d.get("expires")
+        left = (f"\n   ⏳ {max(0, int((exp - time.time()) / 86400))} din baaki" if exp else "\n   ♾ bina expiry")
+        lines.append(f"{i}. {'🟢' if on else '🔴'} @{html.escape(str(d.get('username')))} — owner <code>{d.get('owner')}</code>" + left
                      + (f"\n   🔗 {html.escape(str(d.get('link') or ''))}" if d.get("link") else "")
                      + (f"\n   ⚠️ {html.escape(str(d.get('error')))}" if d.get("error") and not on else ""))
         rows.append([
             Btn(f"⛔ Disconnect {i}" if on else f"🔌 Connect {i}", callback_data=f"rajg|{'cd' if on else 'cc'}|{d['_id']}"),
+            Btn(f"➕30d {i}", callback_data=f"rajg|ce|{d['_id']}"),
             Btn(f"🗑 Remove {i}", callback_data=f"rajg|cr|{d['_id']}"),
         ])
     if not docs:
@@ -2333,7 +2469,14 @@ async def _clone_action(act, bot_id):
         await _tell(d["owner"], f"🔌 Tumhara bot @{d.get('username')} disconnect kar diya gaya hai.")
         _alog(f"🔌 Clone @{html.escape(str(d.get('username')))} disconnected")
         return "Disconnect ho gaya"
+    if act == "ce":
+        base = max(time.time(), d.get("expires") or time.time())
+        await _clone_col().update_one({"_id": bot_id}, {"$set": {"expires": base + 30 * 86400, "reminded": False}})
+        await _tell(d["owner"], f"🎁 Tumhare bot @{d.get('username')} ko 30 din aur mile.")
+        return "+30 din"
     if act == "cc":
+        if d.get("expires") and d["expires"] <= time.time():
+            return "Plan khatam hai, pehle ➕30d dabao"
         if len(_clones) >= CLONE_LIMIT:
             return f"Limit {CLONE_LIMIT} bhar gayi"
         try:
@@ -2353,6 +2496,33 @@ async def _clone_action(act, bot_id):
 
 
 # ---- the /dev form (main bot only) ----
+async def _get_cfg(key, default=""):
+    try:
+        doc = await db.db["raj_cfg"].find_one({"_id": key})
+        if doc and doc.get("raw"):
+            return doc["raw"]
+    except Exception:
+        pass
+    return default
+
+
+async def _dev_plan_screen(uid, renewing=False):
+    plans = await _get_plans()
+    lines = ["🧬 <b>Apna bot connect karo</b>" if not renewing else "🔁 <b>Plan renew karo</b>",
+             "Kitne din ke liye chahiye? Plan chuno 👇", ""]
+    rows, row = [], []
+    for d, price in plans:
+        lines.append(f"⭐ {_days_label(d)} — <b>₹{price}</b>")
+        row.append(Btn(f"{d} din ₹{price}", callback_data=f"rajd|p|{d}"))
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    rows.append([Btn("❌ Cancel", callback_data="rajd|no")])
+    return "\n".join(lines), Markup(rows)
+
+
 @Client.on_message(filters.private & filters.command("dev"))
 async def dev_cmd(client, message):
     if not _is_main(client) or not message.from_user:
@@ -2361,26 +2531,27 @@ async def dev_cmd(client, message):
     if not CLONE_OPEN and uid not in ADMINS:
         return await message.reply_text("🔒 Abhi naye bot connect karna band hai.")
     mine = [d async for d in _clone_col().find({"owner": uid})]
-    if len(mine) >= CLONE_PER_USER and uid not in ADMINS:
+    renewing = bool(mine)
+    if renewing and len(mine) >= CLONE_PER_USER and uid not in ADMINS:
         d = mine[0]
-        return await message.reply_text(f"ℹ️ Tumhara bot @{d.get('username')} pehle se connected hai "
-                                        f"({'🟢 chal raha' if d['_id'] in _clones else '🔴 disconnected'}).\n"
-                                        "Hatana ho to owner (@%s) se kaho." % OWNER_USERNAME)
-    if len(_clones) >= CLONE_LIMIT:
+        left = ""
+        if d.get("expires"):
+            left = f"\n⏳ {max(0, int((d['expires'] - time.time()) / 86400))} din baaki"
+        await message.reply_text(f"ℹ️ Tumhara bot @{d.get('username')}: "
+                                 f"{'🟢 chal raha hai' if d['_id'] in _clones else '🔴 band hai'}.{left}\n\nRenew karna hai?")
+    elif len(_clones) >= CLONE_LIMIT and uid not in ADMINS:
         return await message.reply_text("⚠️ Abhi saari slots bhar gayi hain. Baad mein try karo.")
-    _dev_state[uid] = {"step": "token", "t": time.time()}
-    await message.reply_text(
-        "🧬 <b>Apna bot connect karo</b>\n\n<b>Step 1/2:</b> @BotFather se apne bot ka <b>Token</b> bhejo "
-        "(jaise <code>123456789:AAH...</code>).\n"
-        "🔐 Token sirf is bot ko diya jata hai, aur tumhara message turant delete ho jayega.\n\nCancel: /cancel")
+    _dev_state[uid] = {"step": "plan", "t": time.time(), "renew": renewing and len(mine) >= CLONE_PER_USER}
+    text, kb = await _dev_plan_screen(uid, _dev_state[uid]["renew"])
+    await message.reply_text(text, reply_markup=kb)
 
 
 def _in_dev(_, __, m):
     st = _dev_state.get(getattr(getattr(m, "from_user", None), "id", None))
-    return bool(st) and time.time() - st["t"] < 900
+    return bool(st) and time.time() - st["t"] < 1800
 
 
-@Client.on_message(filters.private & filters.text & filters.create(_in_dev), group=-7)
+@Client.on_message(filters.private & (filters.text | filters.photo) & filters.create(_in_dev), group=-7)
 async def dev_capture(client, message):
     if not _is_main(client):
         return
@@ -2394,7 +2565,11 @@ async def dev_capture(client, message):
     if text.startswith("/"):
         await message.reply_text("Form chal raha hai. Jawab bhejo ya /cancel.")
         raise StopPropagation
-    if st["step"] == "token":
+    step = st["step"]
+    if step == "plan":
+        await message.reply_text("👆 Upar se plan ke button dabao (ya /cancel).")
+        raise StopPropagation
+    if step == "token":
         try:
             await message.delete()          # do not leave the token in the chat
         except Exception:
@@ -2403,20 +2578,80 @@ async def dev_capture(client, message):
             await client.send_message(uid, "❌ Ye token jaisa nahi lag raha. @BotFather wala poora token bhejo.")
             raise StopPropagation
         st.update(step="link", token=text, t=time.time())
-        await client.send_message(uid, "✅ Token mil gaya.\n\n<b>Step 2/2:</b> Apne movie group / channel ka link bhejo "
+        await client.send_message(uid, "✅ Token mil gaya.\n\n<b>Step 2/3:</b> Apne movie/content group ka link bhejo "
                                        "(jaise <code>https://t.me/mygroup</code> ya <code>@mygroup</code>).")
         raise StopPropagation
-    if st["step"] == "link":
+    if step == "link":
         if not re.search(r"(t\.me/|telegram\.me/|^@)[A-Za-z0-9_+/-]{4,}", text):
             await message.reply_text("❌ Link sahi nahi hai. https://t.me/... ya @naam bhejo.")
             raise StopPropagation
-        st.update(step="confirm", link=text[:120], t=time.time())
+        st.update(step="pay", link=text[:120], t=time.time())
+        pay = await _get_cfg("pay", os.environ.get("RAJ_PAY_INFO", "")) or f"Payment details ke liye @{OWNER_USERNAME} se baat karo."
         await message.reply_text(
-            "📋 <b>Check karo</b>\n\n"
-            f"👤 Owner ID: <code>{uid}</code>\n🔗 Group: {html.escape(text[:120])}\n🤖 Token: ••••••••\n\nConnect kar dun?",
-            reply_markup=Markup([[Btn("✅ Connect", callback_data="rajd|ok"), Btn("❌ Cancel", callback_data="rajd|no")]]),
-            disable_web_page_preview=True)
+            f"💳 <b>Step 3/3: Payment</b>\n\nPlan: <b>{_days_label(st['days'])} — ₹{st['price']}</b>\n\n{html.escape(pay)}\n\n"
+            "Payment karke uska <b>screenshot (photo)</b> yahan bhejo.", disable_web_page_preview=True)
         raise StopPropagation
+    if step == "pay":
+        if not message.photo:
+            await message.reply_text("📸 Payment ka screenshot photo ki tarah bhejo (ya /cancel).")
+            raise StopPropagation
+        rid = uuid.uuid4().hex[:8]
+        doc = {"_id": rid, "owner": uid, "name": (message.from_user.first_name or "")[:30], "token": st["token"],
+               "link": st["link"], "days": st["days"], "price": st["price"], "renew": st.get("renew", False),
+               "photo": message.photo.file_id, "at": time.time()}
+        await db.db["raj_clone_req"].insert_one(doc)
+        _dev_state.pop(uid, None)
+        await message.reply_text("✅ Request bhej di gayi hai.\nOwner payment dekhke approve karega, phir tumhe message aayega. 🙏")
+        caption = (f"🧬 <b>Clone request</b>\n👤 {html.escape(doc['name'])} (<code>{uid}</code>)\n"
+                   f"⭐ {_days_label(doc['days'])} — ₹{doc['price']}{' (renew)' if doc['renew'] else ''}\n🔗 {html.escape(doc['link'])}")
+        kb = Markup([[Btn("✅ Approve", callback_data=f"rajd|ap|{rid}"), Btn("❌ Reject", callback_data=f"rajd|rj|{rid}")]])
+        for a in ADMINS:
+            try:
+                await client.send_photo(a, doc["photo"], caption=caption, reply_markup=kb)
+            except Exception as e:
+                logger.debug(f"Raj panel: could not notify admin {a}: {e}")
+        _alog(f"🧬 Clone request <code>{uid}</code> {doc['days']}d ₹{doc['price']}")
+        raise StopPropagation
+
+
+async def _approve_request(client, rid):
+    req = await db.db["raj_clone_req"].find_one({"_id": rid})
+    if not req:
+        return "Ye request pehle hi ho chuki hai"
+    days = req["days"]
+    old = await _clone_col().find_one({"owner": req["owner"]})
+    if req.get("renew") and old:
+        bot_id = old["_id"]
+        base = max(time.time(), old.get("expires") or 0)
+        await _clone_col().update_one({"_id": bot_id}, {"$set": {"expires": base + days * 86400, "reminded": False, "active": True, "error": ""}})
+        if bot_id not in _clones:
+            try:
+                await _clone_run(old["token"])
+            except Exception as e:
+                return f"Renew hua par bot start nahi hua: {str(e)[:80]}"
+        await _tell(req["owner"], f"✅ Plan renew ho gaya: +{_days_label(days)}. Shukriya! 🙏")
+    else:
+        if len(_clones) >= CLONE_LIMIT:
+            return f"Slots full ({CLONE_LIMIT}). Pehle kisi clone ko hatao."
+        try:
+            bot_id = int(req["token"].split(":")[0])
+            if bot_id == temp.ME or bot_id in _clones:
+                return "Ye bot pehle se connected hai"
+            _, me = await _clone_run(req["token"])
+        except Exception as e:
+            await _tell(req["owner"], "❌ Tumhara token kaam nahi kar raha. /dev se dobara try karo.")
+            return f"Token fail: {str(e)[:80]}"
+        await _clone_col().update_one(
+            {"_id": me.id},
+            {"$set": {"token": req["token"], "username": me.username, "owner": req["owner"], "link": req["link"],
+                      "active": True, "error": "", "at": time.time(), "expires": time.time() + days * 86400,
+                      "reminded": False}}, upsert=True)
+        await _tell(req["owner"], f"✅ <b>@{me.username}</b> connect ho gaya! ({_days_label(days)})\n\n"
+                                  "Ab apne group mein bot ko <b>Admin</b> banao aur search karke dekho.\n"
+                                  "📥 File main bot se milegi.")
+    await db.db["raj_clone_req"].delete_one({"_id": rid})
+    _alog(f"💰 Clone approved <code>{req['owner']}</code> {days}d ₹{req['price']}")
+    return "✅ Approve ho gaya"
 
 
 @Client.on_callback_query(filters.regex(r"^rajd\|"), group=-4)
@@ -2424,64 +2659,64 @@ async def dev_cb(client, query):
     if not _is_main(client):
         return
     uid = query.from_user.id
-    st = _dev_state.get(uid)
-    act = query.data.split("|")[1]
-    if not st or st.get("step") != "confirm":
-        await query.answer("Form expire ho gaya, /dev dobara bhejo.", show_alert=True)
+    parts = query.data.split("|")
+    act = parts[1]
+    # --- admin buttons on a request ---
+    if act in ("ap", "rj"):
+        if uid not in ADMINS:
+            await query.answer("Sirf owner ke liye", show_alert=True)
+            raise StopPropagation
+        if act == "ap":
+            result = await _approve_request(client, parts[2])
+        else:
+            req = await db.db["raj_clone_req"].find_one({"_id": parts[2]})
+            result = "❌ Reject ho gaya"
+            if req:
+                await db.db["raj_clone_req"].delete_one({"_id": parts[2]})      # token is erased too
+                await _tell(req["owner"], "❌ Tumhari request reject ho gayi. Payment galat ho to owner se baat karo.")
+        try:
+            await query.message.edit_caption((query.message.caption or "") + f"\n\n<b>{result}</b>")
+        except Exception:
+            pass
+        await query.answer(result, show_alert=True)
         raise StopPropagation
+    # --- buyer buttons ---
+    st = _dev_state.get(uid)
     if act == "no":
         _dev_state.pop(uid, None)
         await query.message.edit_text("Cancel ho gaya.")
         await query.answer()
         raise StopPropagation
-    await query.answer("Connect ho raha hai...")
-    token, link = st["token"], st["link"]
-    _dev_state.pop(uid, None)
-    try:
-        bot_id = int(token.split(":")[0])
-        if len(_clones) >= CLONE_LIMIT and bot_id not in _clones:
-            raise RuntimeError("slots full")
-        if bot_id == temp.ME:
-            raise RuntimeError("ye to main bot ka token hai")
-        if bot_id in _clones:
-            raise RuntimeError("ye bot pehle se connected hai")
-        _, me = await _clone_run(token)
-        await _clone_col().update_one(
-            {"_id": me.id},
-            {"$set": {"token": token, "username": me.username, "owner": uid, "link": link, "active": True,
-                      "error": "", "at": time.time()}}, upsert=True)
-    except Exception as e:
-        await query.message.edit_text(f"❌ Connect nahi hua: <code>{html.escape(str(e)[:120])}</code>\n"
-                                      "Token sahi hai? Dobara /dev bhejo.")
+    if act == "p" and st and st.get("step") == "plan":
+        days = int(parts[2])
+        plans = dict(await _get_plans())
+        if days not in plans:
+            await query.answer("Plan nahi mila", show_alert=True)
+            raise StopPropagation
+        st.update(days=days, price=plans[days], t=time.time())
+        await query.answer()
+        if st.get("renew"):
+            st["step"] = "pay"
+            pay = await _get_cfg("pay", os.environ.get("RAJ_PAY_INFO", "")) or f"Payment details ke liye @{OWNER_USERNAME} se baat karo."
+            await query.message.edit_text(
+                f"💳 <b>Renew payment</b>\n\nPlan: <b>{_days_label(days)} — ₹{plans[days]}</b>\n\n{html.escape(pay)}\n\n"
+                "Payment karke <b>screenshot (photo)</b> yahan bhejo.")
+        else:
+            st["step"] = "token"
+            await query.message.edit_text(
+                f"✅ Plan: <b>{_days_label(days)} — ₹{plans[days]}</b>\n\n<b>Step 1/3:</b> @BotFather se apne bot ka <b>Token</b> bhejo "
+                "(jaise <code>123456789:AAH...</code>).\n🔐 Tumhara message turant delete ho jayega.\n\nCancel: /cancel")
         raise StopPropagation
-    await query.message.edit_text(
-        f"✅ <b>@{html.escape(me.username)}</b> connect ho gaya!\n\n"
-        "Ab apne group mein bot ko <b>Admin</b> banao, aur movie ka naam likhke dekho.\n"
-        "📥 File main bot se milegi.")
-    _alog(f"🧬 New clone @{html.escape(me.username)} | owner <code>{uid}</code>")
+    await query.answer("Form expire ho gaya, /dev dobara bhejo.", show_alert=True)
     raise StopPropagation
 
-
-# a clone bot cannot send the main bot's files, so its /start links go to the main bot
-@Client.on_message(filters.private & filters.incoming & filters.command("start"), group=-10)
-async def clone_start_redirect(client, message):
-    if _is_main(client):
-        return
-    parts = (message.text or "").split(maxsplit=1)
-    if len(parts) > 1 and temp.U_NAME:
-        await message.reply_text(
-            "📥 File lene ke liye niche button dabao 👇",
-            reply_markup=Markup([[_RawBtn("📥 File lo", url=f"https://t.me/{temp.U_NAME}?start={parts[1]}")]]))
-        raise StopPropagation
 
 
 # --------------------------------------------------------------------------- #
 # Premium plan list (shown by clone bots before search) + master "protect all"
 # --------------------------------------------------------------------------- #
 PROTECT_ALL = os.environ.get("RAJ_PROTECT_ALL", "0").strip() in ("1", "true", "True", "yes")
-CLONE_GATE = os.environ.get("RAJ_CLONE_GATE", "1").strip() not in ("0", "false", "False", "no")
 DEFAULT_PLANS = "3:5,5:10,10:12,15:20,30:35,60:65,90:90"
-_plan_shown = {}
 
 
 def _parse_plans(raw):
@@ -2509,51 +2744,6 @@ def _days_label(d):
     return f"{d} din"
 
 
-async def _plans_message(uid):
-    plans = await _get_plans()
-    lines = ["🔒 <b>Ye content Premium members ke liye hai.</b>",
-             "Search aur files use karne ke liye premium lo:", ""]
-    rows, row = [], []
-    for d, price in plans:
-        lines.append(f"⭐ {_days_label(d)} — <b>₹{price}</b>")
-        msg = urllib.parse.quote(f"Hi, mujhe {d} din ka Premium (₹{price}) chahiye. Mera ID: {uid}")
-        row.append(_RawBtn(f"{d} din ₹{price}", url=f"https://t.me/{OWNER_USERNAME}?text={msg}"))
-        if len(row) == 2:
-            rows.append(row)
-            row = []
-    if row:
-        rows.append(row)
-    lines += ["", "👇 Plan dabao, owner ko message chala jayega. Payment ke baad premium on ho jata hai.",
-              f"👤 Owner: @{OWNER_USERNAME}"]
-    return "\n".join(lines), Markup(rows)
-
-
-@Client.on_message(filters.text & (filters.group | filters.private) & filters.incoming & ~filters.regex(r"^[/#.!,]"), group=-9)
-async def clone_plan_gate(client, message):
-    """Clone bots only: a user without premium sees the plan list instead of search results."""
-    if _is_main(client) or not CLONE_GATE or not message.from_user:
-        return
-    uid = message.from_user.id
-    if uid in ADMINS:
-        return
-    try:
-        if await db.has_premium_access(uid):
-            return
-    except Exception as e:
-        logger.debug(f"Raj panel: plan gate premium check failed: {e}")
-        return
-    now = time.time()
-    if now - _plan_shown.get(uid, 0) > 45:                 # no spam if he types again and again
-        _plan_shown[uid] = now
-        if len(_plan_shown) > 5000:
-            _plan_shown.clear()
-        text, kb = await _plans_message(uid)
-        sent = await message.reply_text(text, reply_markup=kb, disable_web_page_preview=True)
-        asyncio.create_task(_schedule_delete(message.chat.id, getattr(sent, "id", None), 180, bot=_bot_of(client)))
-        _alog(f"🔒 PLANS shown (clone) → <code>{uid}</code>")
-    raise StopPropagation
-
-
 @Client.on_message(filters.private & filters.command("setplans") & filters.user(ADMINS))
 async def setplans_cmd(client, message):
     if not _is_main(client):
@@ -2569,3 +2759,33 @@ async def setplans_cmd(client, message):
         return await message.reply_text("❌ Format galat hai. Aise likho: <code>/setplans 3:5,15:20,30:35</code>")
     await db.db["raj_cfg"].update_one({"_id": "plans"}, {"$set": {"raw": ",".join(f"{d}:{p}" for d, p in plans)}}, upsert=True)
     await message.reply_text("✅ Plans save ho gaye:\n" + "\n".join(f"• {_days_label(d)} — ₹{p}" for d, p in plans))
+
+
+async def _clone_expiry_tick():
+    now = time.time()
+    async for d in _clone_col().find({"active": True}):
+        exp = d.get("expires")
+        if not exp:
+            continue
+        if exp <= now:
+            await _clone_halt(d["_id"])
+            await _clone_col().update_one({"_id": d["_id"]}, {"$set": {"active": False, "error": "plan khatam"}})
+            await _tell(d["owner"], f"⌛ Tumhare bot @{d.get('username')} ka plan khatam ho gaya, bot band kar diya gaya.\n"
+                                    "Wapas chalane ke liye /dev bhejo aur renew karo.")
+            _alog(f"⌛ Clone @{html.escape(str(d.get('username')))} expired")
+        elif exp - now <= 86400 and not d.get("reminded"):
+            await _clone_col().update_one({"_id": d["_id"]}, {"$set": {"reminded": True}})
+            await _tell(d["owner"], f"⏰ Tumhare bot @{d.get('username')} ka plan kal khatam ho raha hai. Renew ke liye /dev bhejo.")
+
+
+@Client.on_message(filters.private & filters.command("setpay") & filters.user(ADMINS))
+async def setpay_cmd(client, message):
+    if not _is_main(client):
+        return
+    arg = message.text.split(maxsplit=1)[1].strip() if len(message.command) > 1 else ""
+    if not arg:
+        cur = await _get_cfg("pay", os.environ.get("RAJ_PAY_INFO", ""))
+        return await message.reply_text("💳 Abhi ka payment text:\n" + (html.escape(cur) or "(khali)") +
+                                        "\n\nBadalne ke liye: <code>/setpay UPI: raj@upi (Raj Dev)</code>")
+    await db.db["raj_cfg"].update_one({"_id": "pay"}, {"$set": {"raw": arg[:500]}}, upsert=True)
+    await message.reply_text("✅ Payment text save ho gaya.")
