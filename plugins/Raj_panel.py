@@ -44,6 +44,8 @@
 #       printed in the console log AND sent to your PM in batches (switch in /raj).
 #   20. /dev : anybody can connect his own bot (clone) through a short form; you
 #       connect / disconnect / remove clones from /raj -> Clones.
+#   21. Clone bots show a premium PLAN LIST before search (/setplans to edit).
+#       "Protect ALL" switch: nobody but admins can forward any file.
 #   16. Time words for /add_premium and /add_redeem are forgiving: 1d, 1day, 1days,
 #       1 day, 1h, 1hour, 1min, 1month, 1year ... all work.
 #   15. /raj -> Switches (live ON/OFF of bot-wide features, saved in the DB, works
@@ -57,6 +59,9 @@
 #    RAJ_FLOOD_BLOCK   = 60   seconds the spammer is ignored
 #    RAJ_INACTIVE_DAYS = 30   days without activity = inactive
 #    RAJ_POSTER_SOURCE = tmdb | imdb   poster for search results (tmdb)
+#    RAJ_PLANS = 3:5,5:10,...          days:price list (or use /setplans)
+#    RAJ_CLONE_GATE = 1 | 0            clones: premium plans before search (1)
+#    RAJ_PROTECT_ALL = 1 | 0           no forward for anybody except admins (0)
 #    RAJ_CLONE_LIMIT = 3               max clone bots running (RAM!)
 #    RAJ_CLONE_PER_USER = 1            clones one person may connect
 #    RAJ_CLONE_OPEN = 1 | 0            /dev form open for everybody (1)
@@ -94,6 +99,7 @@ from pyrogram import Client, filters, enums, StopPropagation
 from pyrogram.errors import MessageNotModified, FloodWait
 from pyrogram.types import InlineKeyboardButton as _RawBtn, InlineKeyboardMarkup as Markup
 import zlib
+import urllib.parse
 
 from info import ADMINS, CHANNELS, GRP_LNK
 try:
@@ -742,6 +748,7 @@ CMD_GUIDE = [
         ("/promo", "Movie ke baad jaane wale posts", "/promo"),
         ("/cancel", "Post add / form cancel", "/cancel"),
         ("/dev", "Apna bot connect karo (clone form)", "/dev"),
+        ("/setplans", "Premium plan list badlo (days:price)", "/setplans 3:5,5:10,15:20"),
     ]),
 ]
 
@@ -791,6 +798,8 @@ SWITCHES = [
     ("RAJ_ACTIVITY_LOG", "Live activity log", "own"),
     ("RAJ_LOG_HIDE_NAMES", "Log: hide names", "own"),
     ("RAJ_CLONE_OPEN", "/dev clone form open", "own"),
+    ("RAJ_CLONE_GATE", "Clone: plans first", "own"),
+    ("RAJ_PROTECT_ALL", "Protect ALL files", "own"),
     ("PM_SEARCH", "PM search", "db"),
     ("MOVIE_UPDATE", "Update channel post", "db"),
     ("TMDB_POSTER", "TMDB poster (channel)", "info"),
@@ -834,7 +843,7 @@ def _set_info_flag(name, value):
 
 
 def _set_own_flag(name, value):
-    global REACT_ON, OFF_NOTICE, COLOR_BTNS, POSTER_SOURCE, PROTECT_FREE, ACTIVITY_LOG, LOG_MASK, CLONE_OPEN
+    global REACT_ON, OFF_NOTICE, COLOR_BTNS, POSTER_SOURCE, PROTECT_FREE, ACTIVITY_LOG, LOG_MASK, CLONE_OPEN, CLONE_GATE, PROTECT_ALL
     if name == "RAJ_REACT":
         REACT_ON = value
         if value:
@@ -853,6 +862,10 @@ def _set_own_flag(name, value):
         LOG_MASK = value
     elif name == "RAJ_CLONE_OPEN":
         CLONE_OPEN = value
+    elif name == "RAJ_CLONE_GATE":
+        CLONE_GATE = value
+    elif name == "RAJ_PROTECT_ALL":
+        PROTECT_ALL = value
 
 
 async def _get_switch(name, kind):
@@ -861,7 +874,7 @@ async def _get_switch(name, kind):
         return bool(getattr(_i, name, False))
     if kind == "own":
         return {"RAJ_REACT": REACT_ON, "RAJ_OFF_NOTICE": OFF_NOTICE, "RAJ_COLOR_BUTTONS": COLOR_BTNS,
-                "RAJ_TMDB_SEARCH": POSTER_SOURCE == "tmdb", "RAJ_PROTECT_FREE": PROTECT_FREE, "RAJ_ACTIVITY_LOG": ACTIVITY_LOG, "RAJ_LOG_HIDE_NAMES": LOG_MASK, "RAJ_CLONE_OPEN": CLONE_OPEN}[name]
+                "RAJ_TMDB_SEARCH": POSTER_SOURCE == "tmdb", "RAJ_PROTECT_FREE": PROTECT_FREE, "RAJ_ACTIVITY_LOG": ACTIVITY_LOG, "RAJ_LOG_HIDE_NAMES": LOG_MASK, "RAJ_CLONE_OPEN": CLONE_OPEN, "RAJ_CLONE_GATE": CLONE_GATE, "RAJ_PROTECT_ALL": PROTECT_ALL}[name]
     if name == "PM_SEARCH":
         return bool(await db.pm_search_status(_bot_id()))
     return bool(await db.movie_update_status(_bot_id()))
@@ -1878,10 +1891,12 @@ def _install_promo_patch():
 
     async def send_cached_media(self, chat_id, *a, **kw):
         user_chat = isinstance(chat_id, int) and chat_id > 0
-        if user_chat and PROTECT_FREE:
+        if user_chat and (PROTECT_FREE or PROTECT_ALL):
             try:
                 premium = chat_id in ADMINS or await db.has_premium_access(chat_id)
                 kw["protect_content"] = not premium     # free: no forward/save, premium: can forward
+                if PROTECT_ALL and chat_id not in ADMINS:
+                    kw["protect_content"] = True        # owner's master switch: nobody forwards
             except Exception as e:
                 logger.debug(f"Raj panel: protect check failed: {e}")
         res = await orig(self, chat_id, *a, **kw)
@@ -2458,3 +2473,99 @@ async def clone_start_redirect(client, message):
             "📥 File lene ke liye niche button dabao 👇",
             reply_markup=Markup([[_RawBtn("📥 File lo", url=f"https://t.me/{temp.U_NAME}?start={parts[1]}")]]))
         raise StopPropagation
+
+
+# --------------------------------------------------------------------------- #
+# Premium plan list (shown by clone bots before search) + master "protect all"
+# --------------------------------------------------------------------------- #
+PROTECT_ALL = os.environ.get("RAJ_PROTECT_ALL", "0").strip() in ("1", "true", "True", "yes")
+CLONE_GATE = os.environ.get("RAJ_CLONE_GATE", "1").strip() not in ("0", "false", "False", "no")
+DEFAULT_PLANS = "3:5,5:10,10:12,15:20,30:35,60:65,90:90"
+_plan_shown = {}
+
+
+def _parse_plans(raw):
+    plans = []
+    for part in str(raw).split(","):
+        d, _, pr = part.strip().partition(":")
+        if d.strip().isdigit() and pr.strip().isdigit() and int(d) > 0:
+            plans.append((int(d), int(pr)))
+    return sorted(set(plans))
+
+
+async def _get_plans():
+    try:
+        doc = await db.db["raj_cfg"].find_one({"_id": "plans"})
+        if doc and _parse_plans(doc.get("raw", "")):
+            return _parse_plans(doc["raw"])
+    except Exception:
+        pass
+    return _parse_plans(os.environ.get("RAJ_PLANS", DEFAULT_PLANS)) or _parse_plans(DEFAULT_PLANS)
+
+
+def _days_label(d):
+    if d % 30 == 0:
+        return f"{d // 30} mahine ({d} din)"
+    return f"{d} din"
+
+
+async def _plans_message(uid):
+    plans = await _get_plans()
+    lines = ["🔒 <b>Ye content Premium members ke liye hai.</b>",
+             "Search aur files use karne ke liye premium lo:", ""]
+    rows, row = [], []
+    for d, price in plans:
+        lines.append(f"⭐ {_days_label(d)} — <b>₹{price}</b>")
+        msg = urllib.parse.quote(f"Hi, mujhe {d} din ka Premium (₹{price}) chahiye. Mera ID: {uid}")
+        row.append(_RawBtn(f"{d} din ₹{price}", url=f"https://t.me/{OWNER_USERNAME}?text={msg}"))
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    lines += ["", "👇 Plan dabao, owner ko message chala jayega. Payment ke baad premium on ho jata hai.",
+              f"👤 Owner: @{OWNER_USERNAME}"]
+    return "\n".join(lines), Markup(rows)
+
+
+@Client.on_message(filters.text & (filters.group | filters.private) & filters.incoming & ~filters.regex(r"^[/#.!,]"), group=-9)
+async def clone_plan_gate(client, message):
+    """Clone bots only: a user without premium sees the plan list instead of search results."""
+    if _is_main(client) or not CLONE_GATE or not message.from_user:
+        return
+    uid = message.from_user.id
+    if uid in ADMINS:
+        return
+    try:
+        if await db.has_premium_access(uid):
+            return
+    except Exception as e:
+        logger.debug(f"Raj panel: plan gate premium check failed: {e}")
+        return
+    now = time.time()
+    if now - _plan_shown.get(uid, 0) > 45:                 # no spam if he types again and again
+        _plan_shown[uid] = now
+        if len(_plan_shown) > 5000:
+            _plan_shown.clear()
+        text, kb = await _plans_message(uid)
+        sent = await message.reply_text(text, reply_markup=kb, disable_web_page_preview=True)
+        asyncio.create_task(_schedule_delete(message.chat.id, getattr(sent, "id", None), 180, bot=_bot_of(client)))
+        _alog(f"🔒 PLANS shown (clone) → <code>{uid}</code>")
+    raise StopPropagation
+
+
+@Client.on_message(filters.private & filters.command("setplans") & filters.user(ADMINS))
+async def setplans_cmd(client, message):
+    if not _is_main(client):
+        return
+    arg = message.text.split(maxsplit=1)[1] if len(message.command) > 1 else ""
+    if not arg:
+        plans = await _get_plans()
+        return await message.reply_text(
+            "📋 <b>Abhi ke plans:</b>\n" + "\n".join(f"• {_days_label(d)} — ₹{p}" for d, p in plans) +
+            "\n\nBadalne ke liye:\n<code>/setplans 3:5,5:10,10:12,15:20,30:35,60:65,90:90</code>\n(din:price, comma se)")
+    plans = _parse_plans(arg)
+    if not plans:
+        return await message.reply_text("❌ Format galat hai. Aise likho: <code>/setplans 3:5,15:20,30:35</code>")
+    await db.db["raj_cfg"].update_one({"_id": "plans"}, {"$set": {"raw": ",".join(f"{d}:{p}" for d, p in plans)}}, upsert=True)
+    await message.reply_text("✅ Plans save ho gaye:\n" + "\n".join(f"• {_days_label(d)} — ₹{p}" for d, p in plans))
