@@ -476,6 +476,14 @@ async def _loop():
         n += 1
 
 
+async def _safe_answer(query, text=None, **kw):
+    """query.answer that never crashes on an old/expired button (QUERY_ID_INVALID)."""
+    try:
+        await query.answer(text, **kw)
+    except Exception as e:
+        logger.debug(f"Raj panel: answer skipped: {e}")
+
+
 def _main_client():
     """The main bot client, even if no main-bot update has arrived yet (e.g. right after boot)."""
     if CLIENT is None:
@@ -1394,10 +1402,10 @@ async def _raj_panel_cb_impl(client, query):
             ans = "Bhej raha hoon..."
             await query.message.edit_text("📢 Shuru ho raha hai...")
             _spawn(_do_cast(client, query.message, data[0], data[1]))
-            await query.answer(ans)
+            await _safe_answer(query, ans)
             return
 
-    await query.answer(ans)
+    await _safe_answer(query, ans)
     if result:
         text, markup = result
         try:
@@ -1832,7 +1840,7 @@ async def _promo_cb_impl(client, query):
         await query.message.edit_text(text, reply_markup=kb, disable_web_page_preview=True)
     except MessageNotModified:
         pass
-    await query.answer(ans)
+    await _safe_answer(query, ans)
 
 
 async def _send_promo(client, chat_id, d):
@@ -1949,13 +1957,13 @@ async def _send_cached(orig, self, chat_id, a, kw):
         raise
     except Exception as e:
         logger.info(f"Raj panel: clone {bot} cannot use the main file_id ({type(e).__name__}), relaying")
-    return await _relay(self, chat_id, fid, kw, key, bot)
+    return await _relay(orig, self, chat_id, a, fid, kw, key, bot)
 
 
-async def _relay(self, chat_id, fid, kw, key, bot):
-    global _relay_lock
-    if _relay_lock is None:
-        _relay_lock = asyncio.Lock()
+async def _relay(orig, self, chat_id, a, fid, kw, key, bot):
+    if _shared["relay_lock"] is None:
+        _shared["relay_lock"] = asyncio.Lock()
+    _relay_lock = _shared["relay_lock"]
     notice = None
     try:
         notice = await self.send_message(chat_id, "⏳ File tayyar ho rahi hai, thoda wait karo (pehli baar mein der lagti hai)...")
@@ -1966,6 +1974,17 @@ async def _relay(self, chat_id, fid, kw, key, bot):
         if _main_client() is None:
             raise RuntimeError("main bot not ready")
         async with _relay_lock:                       # one at a time: RAM and disk are small
+            try:                                      # same file was relayed while we waited? just send it
+                doc = await db.db["raj_clone_files"].find_one({"_id": key})
+            except Exception:
+                doc = None
+            if doc:
+                kw2, a2 = dict(kw), a
+                if "file_id" in kw2:
+                    kw2["file_id"] = doc["fid"]
+                else:
+                    a2 = (doc["fid"],) + tuple(a[1:])
+                return await orig(self, chat_id, *a2, **kw2)
             d = tempfile.mkdtemp(prefix="rajrelay_")
             path = await CLIENT.download_media(fid, file_name=d + os.sep)
             if not path or not os.path.exists(path):
@@ -2353,9 +2372,12 @@ CLONE_LIMIT = _env_int("RAJ_CLONE_LIMIT", 3)
 CLONE_PER_USER = _env_int("RAJ_CLONE_PER_USER", 1)
 CLONE_OPEN = os.environ.get("RAJ_CLONE_OPEN", "1").strip() not in ("0", "false", "False", "no")
 TOKEN_RE = re.compile(r"^\d{6,12}:[A-Za-z0-9_-]{30,50}$")
-_clones = {}         # bot id -> running Client
+import builtins as _bi
+_shared = getattr(_bi, "_raj_shared", None)
+if _shared is None:      # the plugin can be imported twice (bot.py + Pyrogram): share clone state
+    _shared = _bi._raj_shared = {"clones": {}, "booted": False, "relay_lock": None}
+_clones = _shared["clones"]   # bot id -> running Client
 _dev_state = {}      # user id -> {"step", "token", "link", "t"}
-_clones_booted = False
 
 
 def _clone_col():
@@ -2442,9 +2464,8 @@ async def _clones_boot():
 
 
 def _clones_boot_once():
-    global _clones_booted
-    if not _clones_booted:
-        _clones_booted = True
+    if not _shared["booted"]:
+        _shared["booted"] = True
         asyncio.get_running_loop().create_task(_clones_boot())
 
 
