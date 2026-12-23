@@ -238,7 +238,7 @@ def _owner_ids():
 
 async def _notify(text, markup=None):
     """Send a message to every owner in PM (ignore owners who never started the bot)."""
-    if CLIENT is None:
+    if _main_client() is None:
         return
     for owner in _owner_ids():
         try:
@@ -474,6 +474,25 @@ async def _loop():
         except Exception as e:
             logger.warning(f"Raj panel: activity log flush failed: {e}")
         n += 1
+
+
+def _main_client():
+    """The main bot client, even if no main-bot update has arrived yet (e.g. right after boot)."""
+    if CLIENT is None:
+        try:
+            from raj_dev.Bot import raj_bot
+            if getattr(raj_bot, "me", None) and getattr(raj_bot, "is_connected", False):
+                _ensure_tasks(raj_bot)
+        except Exception:
+            pass
+    return CLIENT
+
+
+async def _boot_watch():
+    for _ in range(90):                      # wait (max ~3 min) until the main bot is online
+        if _main_client() is not None:
+            return
+        await asyncio.sleep(2)
 
 
 def _ensure_tasks(client):
@@ -1867,7 +1886,7 @@ async def _schedule_delete(chat_id, message_id, secs=None, bot=None):
 
 
 async def _delete_due():
-    if CLIENT is None:
+    if _main_client() is None:
         return
     due = [d async for d in _del_col().find({"at": {"$lte": time.time()}}).limit(60)]
     for d in due:
@@ -1944,6 +1963,8 @@ async def _relay(self, chat_id, fid, kw, key, bot):
         pass
     path = None
     try:
+        if _main_client() is None:
+            raise RuntimeError("main bot not ready")
         async with _relay_lock:                       # one at a time: RAM and disk are small
             d = tempfile.mkdtemp(prefix="rajrelay_")
             path = await CLIENT.download_media(fid, file_name=d + os.sep)
@@ -2233,7 +2254,7 @@ def _alog(text):
 
 
 async def _flush_alog():
-    if not _alog_q or CLIENT is None:
+    if not _alog_q or _main_client() is None:
         return
     target = _alog_target()
     if target is None:
@@ -2789,3 +2810,13 @@ async def setpay_cmd(client, message):
                                         "\n\nBadalne ke liye: <code>/setpay UPI: raj@upi (Raj Dev)</code>")
     await db.db["raj_cfg"].update_one({"_id": "pay"}, {"$set": {"raw": arg[:500]}}, upsert=True)
     await message.reply_text("✅ Payment text save ho gaya.")
+
+
+# start watching for the main bot at import time (so clones, live log and delete queue start without any user action)
+try:
+    asyncio.get_running_loop().create_task(_boot_watch())
+except RuntimeError:
+    try:
+        asyncio.get_event_loop().create_task(_boot_watch())
+    except Exception:
+        pass
